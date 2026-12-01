@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Work log</title>
+  <style>
+    :root {
+      --fg: #f1f1f1; --muted: #9aa0a6; --line: rgba(255,255,255,.14); --soft: rgba(255,255,255,.06); --card: rgba(255,255,255,.07);
+      --accent: #f39200; --accent-text: #ffb84d; --on-accent: #1f2226; --warn: #ffb224;
+    }
+    :root[data-tema=ljus] { --card: #f1f2f4; --soft: rgba(0,0,0,.04); --line: #dcdfe3; --accent-text: #a35400; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 10px 12px 16px; font: 14px/1.4 system-ui, sans-serif; color: var(--fg); background: transparent; }
+    button, select, input { font: inherit; font-size: 13px; color: inherit; }
+    select, input { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; width: 100%; min-width: 0; }
+    button { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: transparent; cursor: pointer; }
+    button:hover { border-color: var(--muted); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    h2 { font-size: 12px; margin: 0; color: var(--muted); font-weight: 600; flex: 1; }
+    .card { background: var(--card); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+    .card > header { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .filters label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); }
+    .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    td { padding: 4px 0; border-top: 1px solid var(--line); }
+    td:last-child { text-align: right; white-space: nowrap; padding-left: 8px; }
+    tr.type td { font-weight: 600; }
+    tr.floor td { border-top: 0; padding: 1px 0; color: var(--muted); font-size: 12px; }
+    tr.floor td:first-child { padding-left: 16px; }
+    .reg { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 6px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); cursor: pointer; border-radius: 6px; }
+    .reg:hover { background: var(--soft); }
+    .reg b { font-weight: 600; overflow-wrap: anywhere; }
+    .reg .muted { grid-column: 1; }
+    .reg select { width: auto; padding: 3px 4px; font-size: 12px; grid-row: 1 / 3; grid-column: 2; }
+    .reg .del { grid-row: 1 / 3; grid-column: 3; padding: 4px 8px; color: var(--muted); }
+    .empty { padding: 12px 0; }
+    .sync { display: grid; gap: 6px; font-size: 13px; }
+    .sync[hidden] { display: none; }
+    .sync .warn { color: var(--warn); }
+    .sync ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+    .sync button { justify-self: start; }
+  </style>
+  <script src="../shared/tema.js"></script>
+</head>
+<body>
+  <div class="muted" id="status" role="status" aria-live="polite">Connecting to StreamBIM…</div>
+  <div class="card sync" id="sync" hidden></div>
+
+  <div class="filters" id="filters" hidden>
+    <label>Type <select id="fType"></select></label>
+    <label>Floor <select id="fFloor"></select></label>
+    <label>Status <select id="fStatus"></select></label>
+    <label>Registered by <select id="fUser"></select></label>
+    <label>From <input id="fFrom" type="date"></label>
+    <label>To <input id="fTo" type="date"></label>
+  </div>
+
+  <section class="card" id="sumCard" hidden>
+    <header><h2>Total</h2><button class="primary" id="export">Export to Excel</button></header>
+    <table id="sum"></table>
+  </section>
+
+  <section class="card" id="listCard" hidden>
+    <header><h2 id="listTitle">Registrations</h2></header>
+    <div id="list"></div>
+  </section>
+
+  <script src="../vendor/streambim-widget-api.min.js"></script>
+  <script type="module">
+    import * as register from '../shared/register.js';
+    import { needsSignIn, signIn, signedInAs, getToken } from '../shared/entra.js';
+    import { xlsx } from '../shared/xlsx.js';
+    const TYPES = await fetch('../shared/installationstyper.json').then((r) => r.json());
+    const STATUS = { started: 'Started', done: 'Done', checked: 'Checked' };
+
+    const $ = (id) => document.getElementById(id);
+    const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== false)); return e; };
+    const say = (t) => ($('status').textContent = t);
+    const colorOf = (name) => TYPES.find((t) => t.name === name)?.color ?? '#475569';
+    const swatch = (name) => h('span', { className: 'sw', style: `background:${colorOf(name)}` });
+    const fmt = (n, unit) => `${unit === 'm' ? n.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : n} ${unit}`;
+    const round = (n) => Math.round(n * 100) / 100;
+
+    let API = null, projectId = null, floors = [], regs = [];
+
+    // ---------- filter ----------
+    const day = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    function filtered() {
+      const f = { type: $('fType').value, floor: $('fFloor').value, status: $('fStatus').value, user: $('fUser').value, from: $('fFrom').value, to: $('fTo').value };
+      return regs.filter((r) => (!f.type || r.type === f.type) && (!f.floor || r.floorId === f.floor) && (!f.status || r.status === f.status)
+        && (!f.user || (r.user ?? '') === f.user) && (!f.from || day(r.created) >= f.from) && (!f.to || day(r.created) <= f.to));
+    }
+    // Valen i listorna kommer från registreringarna, så att man inte kan välja något som ger noll.
+    function options(sel, all, pairs) {
+      const keep = sel.value;
+      sel.replaceChildren(h('option', { value: '', textContent: all }), ...pairs.map(([value, text]) => h('option', { value, textContent: text })));
+      sel.value = pairs.some(([v]) => v === keep) ? keep : '';
+    }
+    const uniq = (pairs) => [...new Map(pairs).entries()];
+    function fillFilters() {
+      options($('fType'), 'All types', uniq(regs.map((r) => [r.type, r.type])).sort((a, b) => a[1].localeCompare(b[1], 'sv')));
+      const rank = (id) => floors.findIndex((f) => f.id === id);
+      options($('fFloor'), 'All floors', uniq(regs.map((r) => [r.floorId, r.floorName || r.floorId])).sort((a, b) => rank(a[0]) - rank(b[0])));
+      options($('fStatus'), 'Any status', Object.entries(STATUS));
+      options($('fUser'), 'Anyone', uniq(regs.map((r) => [r.user ?? '', r.user || '(unknown)'])));
+    }
+    for (const id of ['fType', 'fFloor', 'fStatus', 'fUser', 'fFrom', 'fTo']) $(id).onchange = render;
+
+    // ---------- summa och lista ----------
+    function render() {
+      const shown = filtered();
+      const has = regs.length > 0;
+      $('filters').hidden = $('sumCard').hidden = !has;
+      $('listCard').hidden = false;
+      const t = register.totals(shown, floors.map((f) => f.id));
+      $('sum').replaceChildren(...t.flatMap((x) => [
+        h('tr', { className: 'type' }, h('td', {}, swatch(x.type), x.type), h('td', { textContent: fmt(x.total, x.unit) })),
+        ...(x.floors.length > 1 || $('fFloor').value === ''
+          ? x.floors.map((f) => h('tr', { className: 'floor' }, h('td', { textContent: f.floorName || f.floorId }), h('td', { textContent: fmt(f.quantity, x.unit) })))
+          : []),
+      ]));
+      if (!t.length) $('sum').replaceChildren(h('tr', {}, h('td', { className: 'muted', textContent: 'Nothing matches the filters.' })));
+      $('listTitle').textContent = has ? `Registrations (${shown.length})` : 'Registrations';
+      $('list').replaceChildren(...(has ? [...shown].reverse().map(row) : [h('div', { className: 'muted empty', textContent: 'Nothing registered yet. Use Rita in Platsvy to draw the work that is done.' })]));
+      say([`Project ${projectId}`, signedInAs() && `signed in as ${signedInAs()}`].filter(Boolean).join(' · '));
+    }
+
+    // Med backend: inloggning, köade ändringar och ändringar som servern nekat.
+    async function renderSync() {
+      const parts = [];
+      if (needsSignIn() && !(await getToken())) {
+        const b = h('button', { className: 'primary', textContent: 'Sign in' });
+        b.onclick = () => signIn().then(() => register.flush(projectId)).then(reload).catch((e) => say(`Sign-in failed: ${e.message}`));
+        parts.push(h('div', { textContent: 'Sign in with your company account to see and save the shared registrations.' }), b);
+      }
+      const n = register.pending(projectId);
+      if (n) parts.push(h('div', { className: 'warn', textContent: `${n} change${n > 1 ? 's' : ''} not sent yet. They are kept on this device and sent automatically.` }));
+      const bad = register.rejected(projectId);
+      if (bad.length) {
+        const ok = h('button', { textContent: 'Dismiss' });
+        ok.onclick = () => { register.clearRejected(projectId); renderSync(); };
+        parts.push(h('div', { className: 'warn', textContent: `${bad.length} change${bad.length > 1 ? 's were' : ' was'} rejected by the server:` }),
+          h('ul', {}, ...bad.map((o) => h('li', { textContent: `${o.op} ${o.body?.type ?? o.id}: ${o.error}` }))), ok);
+      }
+      $('sync').replaceChildren(...parts);
+      $('sync').hidden = !parts.length;
+    }
+    function row(r) {
+      const status = h('select', { title: 'Status', onclick: (e) => e.stopPropagation() },
+        ...Object.entries(STATUS).map(([value, text]) => h('option', { value, textContent: text })));
+      status.value = r.status;
+      status.onchange = async () => { await register.update(projectId, r.id, { status: status.value }); reload(); };
+      const del = h('button', { className: 'del', textContent: '✕', title: 'Delete registration', ariaLabel: 'Delete registration' });
+      del.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete ${r.type} ${fmt(r.quantity, r.unit)} on ${r.floorName}?`)) return;
+        await register.remove(projectId, r.id);
+        reload();
+      };
+      const when = new Date(r.created).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+      const vert = r.vertical ? ` (incl. ${fmt(r.vertical, 'm')} vertical)` : '';
+      return h('div', { className: 'reg', tabIndex: 0, title: 'Show in the drawing and the model', onclick: () => show(r), onkeydown: (e) => e.key === 'Enter' && show(r) },
+        h('b', {}, swatch(r.type), `${r.type} · ${fmt(r.quantity, r.unit)}${vert}`), status, del,
+        h('span', { className: 'muted', textContent: [r.floorName, when, r.user, r.pending && 'not sent yet'].filter(Boolean).join(' · ') }));
+    }
+
+    // Visa: gå till våningen och ställ kameran i ögonhöjd mitt på registreringen. Kamerans position är [x, -höjd, y].
+    async function show(r) {
+      const n = r.points.length;
+      const [x, y] = r.points.reduce(([a, b], p) => [a + p[0] / n, b + p[1] / n], [0, 0]);
+      const floor = floors.find((f) => f.id === r.floorId);
+      try {
+        await API.gotoFloor(r.floorId);
+        if (floor) await API.setCameraPosition([x, -(floor.height + 1.6), y]);
+      } catch (e) { say(`Could not move there: ${e.message || e.code || e}`); }
+    }
+
+    // ---------- export ----------
+    $('export').onclick = () => {
+      const shown = filtered();
+      const active = [['Type', 'fType'], ['Floor', 'fFloor'], ['Status', 'fStatus'], ['Registered by', 'fUser'], ['From', 'fFrom'], ['To', 'fTo']]
+        .filter(([, id]) => $(id).value).map(([k, id]) => `${k}: ${$(id).selectedOptions?.[0]?.textContent ?? $(id).value}`);
+      const sum = register.totals(shown, floors.map((f) => f.id));
+      const summary = [[`Work log, project ${projectId}`], [active.length ? active.join(', ') : 'All registrations'], [],
+        ['Type', 'Floor', 'Quantity', 'Unit'],
+        ...sum.flatMap((x) => [[x.type, 'All floors', round(x.total), x.unit], ...x.floors.map((f) => [x.type, f.floorName || f.floorId, round(f.quantity), x.unit])])];
+      const list = [['Type', 'Quantity', 'Unit', 'Plan length (m)', 'Vertical (m)', 'Floor', 'Central', 'Group', 'System', 'Status', 'Registered by', 'Created', 'Modified', 'ID', 'Points (x y, m)'],
+        ...shown.map((r) => [r.type, round(r.quantity), r.unit, r.kind === 'line' ? round(r.planLength) : '', r.vertical ? round(r.vertical) : '',
+          r.floorName, r.central ?? '', r.group ?? '', r.system ?? '', STATUS[r.status] ?? r.status, r.user ?? '', r.created, r.modified ?? '', r.id, r.points.map((p) => p.map((v) => v.toFixed(2)).join(' ')).join('; ')])];
+      const bytes = xlsx([{ name: 'Summary', rows: summary, bold: [0, 3] }, { name: 'Registrations', rows: list }]);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = h('a', { href: url, download: `Work log ${projectId} ${day(new Date())}.xlsx` });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60e3);
+      say(`Downloaded ${a.download}.`);
+    };
+
+    // ---------- StreamBIM ----------
+    async function reload() {
+      try { regs = await register.list(projectId); } catch (e) { return say(`Could not read the registrations: ${e.message}`); }
+      fillFilters();
+      render();
+      renderSync();
+    }
+    if (window.parent === window) {
+      say('Not embedded in StreamBIM. Open the widget from a project where it is enabled, or from Platsvy.');
+    } else {
+      StreamBIM.connectToParent(window.parent, {})
+        .then(async () => {
+          API = StreamBIM.API;
+          projectId = await API.getProjectId();
+          floors = (await API.getFloors().catch(() => [])).sort((a, b) => b.height - a.height);
+          register.onChange(projectId, reload); // Platsvy har sparat något
+          reload();
+        })
+        .catch((e) => say(`Could not connect: ${e.code || e.message}`));
+    }
+  </script>
+</body>
+</html>

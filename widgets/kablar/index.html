@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cables</title>
+  <style>
+    :root { --fg: #f1f1f1; --muted: #9aa0a6; --line: rgba(255,255,255,.14); --card: rgba(255,255,255,.07); --accent: #f39200; --on-accent: #1f2226; --warn: #ffb224; }
+    :root[data-tema=ljus] { --card: #f1f2f4; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 12px; font: 14px/1.45 system-ui, sans-serif; color: var(--fg); background: transparent; }
+    h1 { font-size: 15px; margin: 0 0 6px; }
+    p { margin: 0 0 10px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .card { background: var(--card); border-radius: 10px; padding: 12px; }
+    ul { margin: 0 0 12px; padding-left: 18px; }
+    a.primary { display: block; text-align: center; padding: 10px 12px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none; }
+    a.primary[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #status { margin-top: 10px; }
+  </style>
+  <script src="../shared/tema.js"></script>
+</head>
+<body>
+  <div class="card">
+    <h1>Cables</h1>
+    <p>The electrician's work list per central and circuit: pull cable, mount devices, connect and check, marked on the floor plan.</p>
+    <ul class="muted">
+      <li>Opens in Platsvy (a new tab), next to the 3D model.</li>
+      <li>Sign in to StreamBIM once inside Platsvy the first time.</li>
+      <li>Ticks this project's StreamBIM checklist when a circuit is done.</li>
+    </ul>
+    <a class="primary" id="open" href="#" target="_blank" rel="noopener" aria-disabled="true">Open Cables</a>
+    <p class="muted" id="status" role="status">Connecting to StreamBIM…</p>
+  </div>
+
+  <script src="../vendor/streambim-widget-api.min.js"></script>
+  <script>
+    // Kablar behöver en bred ritning bredvid 3D-vyn, så själva verktyget ligger i Platsvy (app/). Den här widgeten
+    // är ingången från StreamBIM: den läser projektets id och öppnar Platsvy för samma projekt i en ny flik.
+    // Platsvy ligger två nivåer upp från widgeten (widgets/kablar/ → app/), på samma webbplats.
+    // ponytail: Platsvy öppnar StreamBIM på app.streambim.com; projekt i andra regioner behöver hela projektlänken (?projekt=<länk>).
+    const link = document.getElementById('open'), say = (t) => (document.getElementById('status').textContent = t);
+    const open = (projectId) => {
+      link.href = new URL(`../../app/?projekt=${encodeURIComponent(projectId)}`, location.href).href;
+      link.ariaDisabled = 'false';
+      say(`Project ${projectId}`);
+    };
+    if (window.parent === window) {
+      // Öppnad direkt (inte i StreamBIM): låt användaren skriva in projektet i Platsvy.
+      link.href = new URL('../../app/', location.href).href;
+      link.ariaDisabled = 'false';
+      say('Not embedded in StreamBIM: Platsvy will ask for the project link.');
+    } else {
+      StreamBIM.connectToParent(window.parent, {})
+        .then(() => StreamBIM.API.getProjectId())
+        .then(open)
+        .catch((e) => say(`Could not connect: ${e.code || e.message}`));
+    }
+  </script>
+</body>
+</html>

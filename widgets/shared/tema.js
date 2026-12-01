@@ -2,14 +2,10 @@
 //
 // I StreamBIM ligger widgeten i vänsterpanelen (308 px, mörk och halvgenomskinlig över 3D-vyn). I helskärm blir panelen vit med
 // svart text, och på mobil är behållaren också vit (StreamBIM:s app-CSS: .slider-group--expanded .slider, .background--white).
-// Därför:
-// - bred ram (helskärm, ≥ 720 px) eller ?tema=ljus → ljust tema
-// - smal ram → mörkt tema med egen mörk bakgrund, så att texten syns oavsett vad StreamBIM lägger bakom
-const forced = new URLSearchParams(location.search).get('tema') === 'ljus';
-const wide = matchMedia('(min-width: 720px)');
-const apply = () => { document.documentElement.dataset.tema = forced || wide.matches ? 'ljus' : 'mork'; };
-apply();
-wide.addEventListener('change', apply);
+// Widgeten har ändå samma mörka tema i alla storlekar (grått med orange accent), med egen mörk bakgrund som täcker
+// det StreamBIM lägger bakom. ?tema=ljus ger det ljusa temat.
+const light = new URLSearchParams(location.search).get('tema') === 'ljus';
+document.documentElement.dataset.tema = light ? 'ljus' : 'mork';
 document.head.append(Object.assign(document.createElement('style'), { textContent: `
   :root[data-tema=mork] body { background: #232427; }
   :root[data-tema=ljus] body { background: #fff; }

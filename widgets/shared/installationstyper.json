@@ -1,0 +1,14 @@
+[
+  { "name": "Kabeldragning", "color": "#2fe39a", "unit": "m", "mode": "line", "model": { "kind": "Cable carrier segment", "typeName": "Kabel3D" } },
+  { "name": "Kabelstege", "color": "#ffe11a", "unit": "m", "mode": "line", "model": { "kind": "Cable carrier segment", "typeName": "Kabelstege" } },
+  { "name": "Kabelränna", "color": "#ff6fc1", "unit": "m", "mode": "line", "model": { "kind": "Cable carrier segment", "typeName": "Kabelränna" } },
+  { "name": "VP-rör", "color": "#ff9d2e", "unit": "m", "mode": "line", "model": { "kind": "Cable carrier segment", "typeName": "VP-rör" } },
+  { "name": "Installationsrör", "color": "#4fc3ff", "unit": "m", "mode": "line", "model": { "kind": "Cable carrier segment", "typeName": "Kabelrör" } },
+  { "name": "Kanalisation", "color": "#b28cff", "unit": "m", "mode": "line" },
+  { "name": "Belysning", "color": "#ffd000", "unit": "st", "mode": "point", "model": { "kind": "Light fixture" } },
+  { "name": "Vägguttag", "color": "#3fa0ff", "unit": "st", "mode": "point" },
+  { "name": "Elcentral", "color": "#ff5252", "unit": "st", "mode": "point" },
+  { "name": "Brandlarm", "color": "#ff3d8b", "unit": "st", "mode": "point" },
+  { "name": "Data", "color": "#8f7dff", "unit": "st", "mode": "point" },
+  { "name": "Övrigt", "color": "#9aa3ad", "unit": "m", "mode": "line" }
+]

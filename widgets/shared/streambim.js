@@ -1,4 +1,4 @@
-// Läser StreamBIM:s riktiga dataformat, verifierat mot projekt 5364 i november 2026 (se README).
+// Läser StreamBIM:s riktiga dataformat, verifierat mot testprojektet i november 2026 (se README).
 //
 // getObjectInfo(guid) → {
 //   properties: { '@kind', Name, 'Global Id', 'Type Object Global Id': 'T~<guid>', '@Building Storey': { '@iid', Name }, … },
@@ -32,7 +32,7 @@ const SORT = { field: 'Name', descending: false };
 
 // Alla sökrader för ett filter, sida för sida. max skyddar mot zoner med tiotusentals objekt.
 // fieldUnion: true ger varje rad alla egenskaper ('Grupp~Nyckel', mängder som tal) och header med enheter.
-// Verifierat i 5364: 1 941 väggar med 217 egenskaper på 1,5 s. Utan fieldUnion bara GUID, Name, IFC Type, Type Name, Link.
+// Verifierat i testprojektet: 1 941 väggar med 217 egenskaper på 1,5 s. Utan fieldUnion bara GUID, Name, IFC Type, Type Name, Link.
 export async function searchRows(api, filter, { max = 3000, page = 500, fieldUnion = false } = {}) {
   const rows = [];
   let total = 0, header = [];

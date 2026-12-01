@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Signing in…</title></head>
+<body style="font: 14px system-ui, sans-serif; padding: 24px">
+  <p>Signing in… You can close this window if it stays open.</p>
+  <script>
+    // Entra skickar hit koden. Den lämnas till fönstret som öppnade inloggningen (entra.js), som byter den mot en token.
+    if (window.opener) window.opener.postMessage({ entraCallback: location.search }, location.origin);
+    else try { localStorage.setItem('arbete-auth-callback', location.search); } catch {}
+    window.close();
+  </script>
+</body>
+</html>

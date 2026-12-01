@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Room</title>
+  <style>
+    :root { --fg: #fff; --muted: rgba(255,255,255,.65); --line: rgba(255,255,255,.15); --accent: #3987e5; --warn: #ffb224; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 12px; font: 14px/1.4 system-ui, sans-serif; color: var(--fg); background: transparent; }
+    h1 { font-size: 15px; margin: 0; }
+    h2 { font-size: 17px; margin: 10px 0 0; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .warn { color: var(--warn); font-size: 12px; }
+    #status { margin: 4px 0 8px; }
+    details { border-top: 1px solid var(--line); padding: 6px 0; }
+    summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+    summary span { color: var(--muted); font-weight: 400; }
+    .row { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 4px 6px; border-radius: 4px; font-variant-numeric: tabular-nums; }
+    .row:hover, .row[aria-pressed="true"] { background: rgba(255,255,255,.1); }
+    .row small { display: block; color: var(--muted); }
+    .row b { font-weight: 400; text-align: right; white-space: nowrap; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+    button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: rgba(255,255,255,.08); color: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    .link { all: unset; cursor: pointer; text-decoration: underline; margin-right: 8px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  </style>
+  <script src="../shared/tema.js"></script>
+</head>
+<body>
+  <div id="status" class="muted" role="status" aria-live="polite">Connecting…</div>
+  <div id="room"></div>
+
+  <script src="../vendor/streambim-widget-api.min.js"></script>
+  <script type="module">
+    // Klicka på ett rum, en zon eller något i ett rum → allt StreamBIM räknar till rummet, alla discipliner.
+    // Allt hämtas live från StreamBIM: objekt → rum via info.spaces, rum → objekt via sökning på 'Space Global Id'.
+    import { plural } from '../shared/kinds.js';
+    import { propsOf, guidOf, searchRows, infoMany } from '../shared/streambim.js';
+
+    const MAX_ROWS = 3000;      // ponytail: stora zoner kan ha tiotusentals objekt – visa summan, lista de första
+    const MAX_MATERIAL = 1000;  // material kräver getObjectInfo per objekt (≈ 75 objekt/s i testprojektet)
+    const MAX_OTHER_ROOMS = 6;
+    const FOCUS = '#ffd23f';
+
+    const $ = (id) => document.getElementById(id);
+    const h = (tag, props = {}, ...kids) => {
+      const e = Object.assign(document.createElement(tag), props);
+      e.append(...kids.filter((k) => k != null && k !== false));
+      return e;
+    };
+    const num = (v, d = 1) => Number(v).toLocaleString(undefined, { maximumFractionDigits: d });
+    const api = () => StreamBIM.API;
+    const roomFilter = (guid) => ({ key: 'Space Global Id', value: guid });
+
+    let seq = 0;          // senaste klicket vinner
+    let current = null;   // { guid, rows }
+
+    const roomName = (p) => [p.Name, p['Long Name']].filter(Boolean).join(' · ') || 'Unnamed room';
+    const areaOf = (p) => Object.entries(p).find(([k]) => /~(NetFloorArea|GrossFloorArea|Area)$/.test(k))?.[1];
+
+    function row(title, sub, value, guids) {
+      return h('button', { className: 'row', title: 'Show in the model', onclick: (e) => focus(guids, e.currentTarget) },
+        h('span', {}, title, sub && h('small', { textContent: sub })), h('b', { textContent: value }));
+    }
+    const section = (title, count, rows, open) =>
+      h('details', { open }, h('summary', {}, title + ' ', h('span', { textContent: `(${num(count, 0)})` })), ...rows);
+
+    // Sökraderna grupperade per IFC-typ (en sektion var) och typnamn (en rad var).
+    function contentSections(rows) {
+      const byKind = new Map();
+      for (const r of rows) {
+        const kind = r['IFC Type'] || 'Unknown type';
+        const types = byKind.get(kind) ?? byKind.set(kind, new Map()).get(kind);
+        const type = r['Type Name'] || r.Name || '–';
+        (types.get(type) ?? types.set(type, []).get(type)).push(r.GUID);
+      }
+      return [...byKind]
+        .map(([kind, types]) => ({ kind, types, n: [...types.values()].reduce((s, g) => s + g.length, 0) }))
+        .sort((a, b) => b.n - a.n)
+        .map(({ kind, types, n }, i) => section(plural(kind), n,
+          [...types].sort((a, b) => b[1].length - a[1].length).map(([type, guids]) => row(type, null, `${num(guids.length, 0)} pcs`, guids)),
+          i < 3));
+    }
+
+    async function show(roomGuid, via) {
+      const my = ++seq;
+      $('status').textContent = 'Loading the room…';
+      try {
+        const [info, { rows, total }] = await Promise.all([api().getObjectInfo(roomGuid), searchRows(api(), roomFilter(roomGuid), { max: MAX_ROWS })]);
+        if (my !== seq) return;
+        current = { guid: roomGuid, rows };
+        const p = propsOf(info);
+        const area = areaOf(p);
+        const isZone = /zon/i.test(info.layer ?? '');
+        const others = (via?.others ?? []).slice(0, MAX_OTHER_ROOMS);
+        const otherNames = await Promise.all(others.map((g) => api().getObjectInfo(g).then((i) => roomName(propsOf(i))).catch(() => g)));
+        if (my !== seq) return;
+
+        $('room').replaceChildren(...[
+          h('h2', { textContent: roomName(p) }),
+          h('div', { className: 'muted', textContent: [isZone ? 'Zone' : 'Room', p['@Building Storey~Name'], area && `${num(area)} m²`, info.layer && `layer ${info.layer}`].filter(Boolean).join(' · ') }),
+          via && h('p', { className: 'muted' }, `Showing the ${isZone ? 'zone' : 'room'} that ${via.label} is in.`,
+            others.length > 0 && h('span', {}, ' Also: ', ...others.map((g, i) => h('button', { className: 'link', textContent: otherNames[i], onclick: () => show(g, { ...via, others: [roomGuid, ...via.others.filter((x) => x !== g)] }) }))),
+            via.others.length > MAX_OTHER_ROOMS && ` (+${via.others.length - MAX_OTHER_ROOMS} more)`),
+          h('div', { className: 'actions' },
+            h('button', { textContent: 'Show all in model', onclick: () => showAll(roomGuid) }),
+            h('button', { textContent: 'Materials', disabled: !rows.length, onclick: (e) => loadMaterials(e.currentTarget, my) }),
+            h('button', { textContent: 'Reset', onclick: reset })),
+          h('p', { className: 'muted', textContent: `${num(total, 0)} objects in the ${isZone ? 'zone' : 'room'} according to StreamBIM.` }),
+          rows.length < total && h('p', { className: 'warn', textContent: `⚠ The list shows the first ${num(rows.length, 0)}, sorted by name.` }),
+          ...contentSections(rows),
+          h('div', { id: 'materials' }),
+        ].filter(Boolean));
+        $('status').textContent = '';
+      } catch (e) {
+        if (my === seq) $('status').textContent = 'Could not load the room: ' + (e.detail || e.code || e.message || e);
+      }
+    }
+
+    // Material finns bara i getObjectInfo – hämtas på begäran för de första MAX_MATERIAL objekten.
+    async function loadMaterials(button, my) {
+      button.disabled = true;
+      const guids = current.rows.slice(0, MAX_MATERIAL).map((r) => r.GUID);
+      const infos = await infoMany(api(), guids, { onProgress: (d, n) => { if (my === seq) $('status').textContent = `Loading materials ${d}/${n}…`; } });
+      if (my !== seq) return;
+      const mats = new Map();
+      for (const info of infos) {
+        for (const g of info.groups ?? []) {
+          if (g.label !== 'Material') continue;
+          for (const prop of g.content?.properties ?? []) {
+            // Skikt heter '1. Kalksten' (värde = tjocklek i mm); enskilda material ligger under 'Name'/'Material'.
+            const name = /^\d+\.\s*/.test(prop.key) ? prop.key.replace(/^\d+\.\s*/, '') : ['Name', 'Material'].includes(prop.key) ? prop.value : null;
+            if (name && name !== '<Unnamed>') (mats.get(name) ?? mats.set(name, new Set()).get(name)).add(guidOf(info));
+          }
+        }
+      }
+      $('status').textContent = '';
+      $('materials').replaceChildren(...[section('Materials', mats.size,
+        [...mats].sort((a, b) => b[1].size - a[1].size).map(([m, set]) => row(m, null, `${num(set.size, 0)} objects`, [...set])), true),
+        guids.length < current.rows.length && h('p', { className: 'muted', textContent: `Materials from the first ${guids.length} objects.` })].filter(Boolean));
+    }
+
+    async function focus(guids, el) {
+      document.querySelectorAll('.row[aria-pressed="true"]').forEach((b) => (b.ariaPressed = 'false'));
+      el.ariaPressed = 'true';
+      await api().colorCodeObjects(Object.fromEntries(guids.map((g) => [g, FOCUS])));
+      if (guids.length === 1) await api().gotoObject(guids[0]);
+    }
+
+    async function showAll(roomGuid) {
+      await api().applyObjectSearch(roomFilter(roomGuid));
+      await api().setSearchVisualizationMode('FADED');
+      await api().zoomToSearchResult();
+    }
+
+    async function reset() {
+      document.querySelectorAll('.row[aria-pressed="true"]').forEach((b) => (b.ariaPressed = 'false'));
+      await api().resetObjectSearch();
+      await api().colorCodeObjects({});
+    }
+
+    async function onPick({ guid }) {
+      try {
+        const info = await api().getObjectInfo(guid);
+        const p = propsOf(info);
+        if (p['@kind'] === 'Space') return show(guid);
+        const spaces = info.spaces ?? [];
+        if (!spaces.length) { $('status').textContent = `${p.Name || 'The object'} is not in any room according to StreamBIM.`; return; }
+        show(spaces[0], { label: p.Name || 'the object', others: spaces.slice(1) });
+      } catch (e) {
+        $('status').textContent = 'Could not read the object: ' + (e.detail || e.code || e.message || e);
+      }
+    }
+
+    if (window.parent === window) {
+      $('status').textContent = 'Not embedded in StreamBIM. Open it from a project, via dev/streambim/ or dev/viewer/.';
+    } else {
+      StreamBIM.connectToParent(window.parent, { pickedObject: onPick, spacesChanged: (guids) => guids?.length && show(guids[0]) })
+        .then(() => { $('status').textContent = 'Click a room, a zone or anything in a room.'; })
+        .catch((e) => { $('status').textContent = 'Could not connect: ' + (e.code || e.message || e); });
+    }
+  </script>
+</body>
+</html>

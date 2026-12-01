@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Object info</title>
+  <style>
+    :root { --fg: #fff; --line: rgba(255,255,255,.15); }
+    body { margin: 0; padding: 12px; font: 14px system-ui, sans-serif; color: var(--fg); background: transparent; }
+    h1 { font-size: 16px; margin: 0 0 8px; }
+    #status { opacity: .7; margin-bottom: 8px; }
+    table { width: 100%; border-collapse: collapse; }
+    td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; word-break: break-word; }
+    td:first-child { opacity: .7; width: 40%; }
+    button { margin: 8px 0; }
+  </style>
+  <script src="../shared/tema.js"></script>
+</head>
+<body>
+  <div id="status">Connecting to StreamBIM…</div>
+  <button id="highlight" hidden>Highlight object</button>
+  <table id="props"></table>
+
+  <script src="../vendor/streambim-widget-api.min.js"></script>
+  <script type="module">
+    import { propsOf } from '../shared/streambim.js';
+    const $ = (id) => document.getElementById(id);
+    let guid = null;
+
+    function showProps(info) {
+      const props = propsOf(info); // attribut + egenskapsgrupper som 'Grupp~Nyckel'
+      $('props').replaceChildren(...Object.entries(props).map(([k, v]) => {
+        const tr = document.createElement('tr');
+        tr.insertCell().textContent = k;   // textContent: modelldata är inte betrodd HTML
+        tr.insertCell().textContent = typeof v === 'object' ? JSON.stringify(v) : v;
+        return tr;
+      }));
+    }
+
+    async function onPick({ guid: picked }) {
+      guid = picked;
+      $('status').textContent = 'GUID: ' + guid;
+      $('highlight').hidden = false;
+      try {
+        showProps(await StreamBIM.API.getObjectInfo(guid));
+      } catch (e) {
+        $('status').textContent = 'Error: ' + (e.code || e.message);
+      }
+    }
+
+    $('highlight').onclick = async () => {
+      StreamBIM.API.deHighlightAllObjects(); // svarar aldrig i StreamBIM – får inte inväntas
+      await StreamBIM.API.highlightObject(guid);
+    };
+
+    if (window.parent === window) {
+      $('status').textContent = 'Not embedded in StreamBIM. Open the widget from a project where it is enabled.';
+    } else {
+      StreamBIM.connectToParent(window.parent, { pickedObject: onPick })
+        .then(async () => {
+          $('status').textContent = 'Connected to project ' + await StreamBIM.API.getProjectId() + '. Click an object.';
+        })
+        .catch((e) => { $('status').textContent = 'Could not connect: ' + (e.code || e.message); });
+    }
+  </script>
+</body>
+</html>

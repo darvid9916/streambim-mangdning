@@ -1,0 +1,1547 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Filter and quantities</title>
+  <style>
+    :root {
+      --fg: #f1f1f1; --muted: #9aa0a6; --line: rgba(255,255,255,.14); --soft: rgba(255,255,255,.06); --card: rgba(255,255,255,.07); --pop: #2b2f34;
+      /* Accent: StreamBIM's orange. Text on an orange fill is dark (contrast ≈ 8:1). */
+      --accent: #f39200; --accent-text: #ffb84d; --on-accent: #1f2226; --accent-tint: rgba(243,146,0,.16); --warn: #ffb224;
+      /* Chart colors without orange (the accent): the dataviz reference palette in an order that passes its validator (dark). */
+      --s1: #3987e5; --s2: #199e70; --s3: #9085e9; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --other: #5f6368;
+      --surface: #313236; /* opaque card color, for sticky table headers */
+    }
+    :root[data-tema=ljus] { --card: #f1f2f4; --pop: #fff; --surface: #f1f2f4; --soft: rgba(0,0,0,.04); --line: #dcdfe3; --accent-text: #a35400; --accent-tint: rgba(243,146,0,.14);
+      --s1: #2a78d6; --s2: #1baf7a; --s3: #6250d6; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --other: #b4b8bd; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 10px 12px 16px; font: 14px/1.4 system-ui, sans-serif; color: var(--fg); background: transparent; }
+    h2 { font-size: 12px; margin: 16px 0 6px; color: var(--muted); font-weight: 600; }
+    [hidden] { display: none !important; }
+    .muted { color: var(--muted); font-size: 12px; }
+    select, input, textarea { font: inherit; font-size: 14px; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; width: 100%; min-width: 0; }
+    option { color: #000; }
+    button { font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+    button:hover { border-color: var(--muted); }
+    button:disabled { opacity: .5; cursor: default; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+    button[aria-pressed="true"]:not(.ico) { border-color: var(--accent); color: var(--accent-text); }
+    .link { all: unset; cursor: pointer; color: var(--accent-text); font-size: 12px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
+    .actions input { flex: 1; width: auto; }
+    .between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #status { min-height: 1.2em; margin: 4px 0 0; }
+    .card { background: var(--card); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+
+    /* Search */
+    .search { position: sticky; top: 0; z-index: 2; }
+    .search > svg { position: absolute; left: 10px; top: 11px; color: var(--muted); pointer-events: none; }
+    #q { font-size: 14px; padding: 9px 10px 9px 32px; border-radius: 8px; background: var(--pop); border-color: transparent; }
+    #q:focus { border-color: var(--accent); outline: none; }
+    #results { position: absolute; left: 0; right: 0; margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; max-height: 65vh; overflow: auto; background: var(--pop); box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+    #results:empty { display: none; }
+    .res-h { font-size: 11px; color: var(--muted); padding: 8px 10px 2px; font-weight: 600; }
+    .res { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 8px; width: 100%; padding: 6px 10px; }
+    .res:hover, .res:focus-visible { background: var(--accent-tint); outline: none; }
+    .res b { font-weight: 600; overflow-wrap: anywhere; }
+    .res small { display: block; color: var(--muted); }
+    .res .n { color: var(--muted); font-variant-numeric: tabular-nums; align-self: center; }
+
+    /* Quick start and toggles */
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .pill { padding: 6px 12px; border-radius: 999px; background: var(--card); border-color: transparent; }
+    .pill:hover { border-color: var(--accent); }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+    .seg button { border: 0; border-radius: 0; padding: 5px 10px; font-size: 12px; }
+    .seg button + button { border-left: 1px solid var(--line); }
+    .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+    /* Conditions as slicers: a checkbox per value with its count, as in Power BI */
+    #conds { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .cond { border: 1px solid var(--line); border-radius: 8px; padding: 4px 2px 6px 10px; }
+    .cond-top { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+    .cond-name { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; gap: 6px; align-items: baseline; font-size: 13px; }
+    .cond-name b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .cond-name b:not(:only-child) { flex: none; max-width: 60%; } /* folded: name and the selection share the row */
+    .cond-name .sum { color: var(--accent-text); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .cond-name:focus-visible { outline: 2px solid var(--accent); }
+    .cond-top select { all: unset; cursor: pointer; color: var(--muted); font-size: 12px; }
+    .cond-top select option { color: #000; }
+    .opts { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 2px; }
+    .opt { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 3px 8px 3px 0; border-radius: 4px; cursor: pointer; font-size: 13px; }
+    .opt:hover { background: var(--soft); }
+    .opt input { width: auto; margin: 0; accent-color: var(--accent); }
+    .opt .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .opt .n { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .opt.zero { color: var(--muted); }
+    .opts .link { justify-self: start; margin: 4px 0 0; }
+    .opts .find { margin: 2px 8px 4px 0; padding: 4px 8px; font-size: 12px; }
+    .cond .chips { gap: 4px; margin: 4px 0 0; }
+    .chip { display: inline-flex; align-items: center; padding: 2px 0 2px 10px; border-radius: 999px; background: var(--accent-tint); border: 1px solid var(--accent); color: var(--accent-text); font-size: 13px; }
+    .chip .x { padding: 0 8px 0 6px; color: inherit; }
+    .cond .more { width: 7.5em; padding: 2px 8px; font-size: 12px; border-radius: 999px; border-style: dashed; background: transparent; }
+    .add-filter { margin-top: 8px; }
+
+    /* Popover: property picker and column menus (instead of the browser's full-screen <select> lists) */
+    .pop { position: fixed; z-index: 10; display: flex; flex-direction: column; background: var(--pop); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 13px; overflow: hidden; }
+    .pop-q { margin: 8px; width: auto; flex: none; font-size: 13px; padding: 6px 8px; }
+    .pop-list, .pop-body { overflow: auto; overscroll-behavior: contain; padding: 0 0 6px; min-height: 0; } /* the page doesn't scroll along */
+    .pop-h { font-size: 11px; color: var(--muted); font-weight: 600; padding: 8px 12px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pop-item { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 5px 12px 5px 20px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pop-item.top { padding-left: 12px; }
+    .pop-item:hover, .pop-item:focus-visible { background: var(--accent-tint); outline: none; }
+    .pop-item[aria-selected="true"] { color: var(--accent-text); font-weight: 600; }
+    .pop-empty { padding: 8px 12px; color: var(--muted); }
+    .pop-sep { border-top: 1px solid var(--line); margin: 4px 0; }
+    .pop .opt { padding-left: 12px; }
+    .pop-vals { max-height: 220px; overflow: auto; overscroll-behavior: contain; }
+
+    /* Data table (Excel-like): sticky header, draggable column widths, only visible rows drawn */
+    .view-seg { margin-top: 10px; }
+    .grid { --cols: 150px; font-size: 12px; }
+    .g-scroll { overflow: auto; max-height: min(70vh, 640px); border: 1px solid var(--line); border-radius: 6px; }
+    .g-row { display: grid; grid-template-columns: var(--cols); }
+    .g-head { position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); width: max-content; min-width: 100%; }
+    .g-hc { position: relative; display: flex; min-width: 0; border-right: 1px solid var(--line); }
+    .g-hc[draggable="true"] .g-h { cursor: grab; }
+    .g-hc.dragging { opacity: .4; }
+    .g-hc.drop-before { box-shadow: inset 3px 0 0 var(--accent); }
+    .g-hc.drop-after { box-shadow: inset -3px 0 0 var(--accent); }
+    .edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--accent-tint); font-size: 13px; }
+    .edit-bar span { flex: 1; min-width: 10em; overflow-wrap: anywhere; }
+    .edit-bar button.primary { padding: 4px 10px; }
+    .grid-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 8px; }
+    .grid-bar .muted { flex: 1; min-width: 12em; margin: 0; }
+    .g-h { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; gap: 4px; align-items: center; padding: 6px 8px; font-weight: 600; color: var(--muted); }
+    .g-hc.num .g-h { justify-content: flex-end; }
+    .g-h:hover { color: var(--fg); }
+    .g-l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .g-i { flex: none; color: var(--accent-text); display: inline-flex; }
+    .rz { position: absolute; right: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 1; touch-action: none; }
+    .rz:hover, .rz:active { background: var(--accent); opacity: .5; }
+    .g-body { position: relative; min-width: 100%; }
+    .g-body .g-row { position: absolute; left: 0; height: 28px; align-items: center; border-bottom: 1px solid var(--line); cursor: pointer; }
+    .g-body .g-row:hover { background: var(--soft); }
+    .g-body .g-row.sel { background: var(--accent-tint); }
+    .g-c { padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .g-c.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .g-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .g-foot b { color: var(--fg); font-weight: 600; }
+
+    /* Settings that open the picker look like the selects next to them */
+    .set-btn { all: unset; cursor: pointer; color: var(--fg); font-size: 12px; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .set-btn:focus-visible { outline: 2px solid var(--accent); }
+    .or { font-size: 11px; color: var(--muted); }
+    .x { all: unset; cursor: pointer; padding: 2px 8px; color: var(--muted); }
+    .x:hover { color: var(--fg); }
+
+    /* KPI cards */
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px; margin-top: 10px; } /* 308 px panel: 2 per row */
+    .kpi { background: var(--card); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+    .kpi span { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kpi b { display: block; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Chart card */
+    .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-top .title { font-weight: 600; overflow-wrap: anywhere; }
+    .types { display: flex; gap: 2px; flex: none; }
+    .ico { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; color: var(--muted); }
+    .ico:hover { color: var(--fg); }
+    .ico[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+    .settings { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
+    .settings label { display: inline-flex; align-items: center; gap: 4px; }
+    .settings select { all: unset; cursor: pointer; color: var(--fg); font-size: 12px; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .settings select option { color: #000; }
+    .settings select:focus-visible { outline: 2px solid var(--accent); }
+    .settings label::after, .settings span::after { content: '▾'; color: var(--muted); font-size: 10px; }
+    .settings span { display: inline-flex; align-items: center; gap: 4px; }
+
+    /* Donut + legend */
+    .donut { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-top: 6px; }
+    .donut svg { flex: none; }
+    .donut svg circle[data-pick] { cursor: pointer; }
+    .donut svg circle[data-pick]:hover { opacity: .85; }
+    .legend { list-style: none; padding: 0; margin: 0; font-size: 12px; flex: 1; min-width: 150px; }
+    .donut.stack { flex-direction: column; align-items: stretch; } /* long names: legend below, full width */
+    .donut.stack svg { align-self: center; }
+    .legend li { display: grid; grid-template-columns: 10px 1fr auto auto; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+    .legend li:hover, .legend li[aria-selected="true"] { background: var(--soft); }
+    .legend li.other { cursor: default; color: var(--muted); }
+    .legend .sw { width: 10px; height: 10px; border-radius: 2px; }
+    .legend li { grid-template-columns: 10px minmax(0, 1fr) auto auto; }
+    .legend .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hbar .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+    .legend .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    .legend .pct { color: var(--muted); font-variant-numeric: tabular-nums; width: 3em; text-align: right; }
+
+    /* Bars (ranked, one hue) and table */
+    .hbars { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 6px; } /* minmax(0,…): long names must not widen the card */
+    .hbar { cursor: pointer; padding: 2px 4px; border-radius: 4px; font-size: 12px; }
+    .hbar:hover, .hbar[aria-selected="true"] { background: var(--soft); }
+    .hbar .between { flex-wrap: nowrap; }
+    .hbar .between span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; flex: none; }
+    .hbar.other { cursor: default; color: var(--muted); }
+    .bar { height: 8px; background: var(--soft); border-radius: 4px; margin-top: 3px; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: var(--s1); border-radius: 0 4px 4px 0; }
+    .other .bar i { background: var(--other); }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; margin-top: 6px; }
+    th { font-size: 11px; color: var(--muted); font-weight: 600; text-align: right; padding: 2px 4px; }
+    td { padding: 4px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; vertical-align: top; }
+    th:first-child, td:first-child { text-align: left; white-space: normal; width: 100%; }
+    tbody tr.pick { cursor: pointer; }
+    tbody tr.pick:hover, tbody tr[aria-selected="true"] { background: var(--soft); }
+    tbody tr.rest { color: var(--muted); }
+    tfoot td { font-weight: 600; }
+    td .bar { height: 4px; }
+    .lbl { overflow-wrap: anywhere; }
+
+    /* Columns (ordered, one hue) */
+    .cols { display: flex; align-items: stretch; gap: 2px; margin-top: 10px; }
+    .col { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; }
+    .col .area { height: 140px; display: flex; flex-direction: column; justify-content: flex-end; border-bottom: 1px solid var(--line); }
+    .compact .col .area { height: 70px; }
+    .col .area i { display: block; background: var(--s1); border-radius: 4px 4px 0 0; min-height: 1px; }
+    .col.other .area i { background: var(--other); }
+    .col:hover .area i, .col[aria-selected="true"] .area i { filter: brightness(1.2); }
+    .col .v { font-size: 10px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .col .t { font-size: 10px; color: var(--muted); writing-mode: vertical-rl; transform: rotate(180deg); max-height: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 4px auto 0; }
+    .compact .col .t { max-height: 44px; }
+
+    /* Matrix (Then by): stacked bars with a series legend, or a table with totals */
+    .series { list-style: none; padding: 0; margin: 6px 0 2px; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; color: var(--muted); }
+    .series li { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+    .series li span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .series .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+    .bar.stack { display: flex; gap: 2px; background: transparent; height: 10px; }
+    .bar.stack i { border-radius: 0; min-width: 2px; }
+    .bar.stack i:last-child { border-radius: 0 4px 4px 0; }
+    .scroll { overflow: auto; max-height: min(70vh, 640px); }
+    table.matrix { table-layout: fixed; width: auto; }
+    table.matrix th, table.matrix td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    table.matrix th:first-child, table.matrix td:first-child { width: auto; position: sticky; left: 0; z-index: 1; background: var(--surface); }
+    table.matrix thead th { position: sticky; top: 0; z-index: 2; background: var(--surface); cursor: pointer; }
+    table.matrix thead th:first-child { z-index: 3; }
+    table.matrix thead th:hover { color: var(--fg); }
+    table.matrix th .rz { right: 0; }
+    table.matrix th { position: relative; }
+    table.matrix td.tot, table.matrix tfoot td { font-weight: 600; }
+
+    .active { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; padding: 6px 8px; border-radius: 8px; background: var(--accent-tint); font-size: 13px; }
+    .active span { flex: 1; min-width: 8em; }
+    .warn { color: var(--warn); font-size: 12px; margin: 6px 0 0; }
+    textarea { margin-top: 8px; height: 90px; font: 12px ui-monospace, monospace; }
+
+    /* Dashboard */
+    /* Narrow panel: a list whose cards unfold in place. Full screen: tiles side by side. */
+    #dash { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    #dash.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; align-items: start; }
+    .dash-card { margin-top: 0; padding: 8px 10px; }
+    .dash-card[draggable="true"] { cursor: grab; }
+    .dash-head { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: 8px; width: 100%; cursor: pointer; }
+    div.dash-head { cursor: inherit; }
+    .dash-head:focus-visible { outline: 2px solid var(--accent); }
+    .dash-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+    .dash-n { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .dash-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font-size: 12px; color: var(--muted); margin-top: 1px; }
+    .delta { color: var(--accent-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .delta.zero { color: var(--muted); }
+    .dash-bar { display: flex; gap: 2px; height: 6px; margin-top: 6px; border-radius: 3px; overflow: hidden; }
+    .dash-bar i { display: block; min-width: 2px; }
+    .dash-meta { margin-top: 4px; }
+    .dash-filter { margin-top: 6px; gap: 4px; }
+    .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--accent-tint); color: var(--accent-text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dash-kpis { margin-top: 8px; }
+    .dash-card .kpi b { font-size: 15px; }
+    .kpi small { display: block; font-size: 11px; }
+    .changes { font-size: 12px; margin-top: 8px; }
+    .changes > div:not(.muted) { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
+    .changes .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .trend { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .dash-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
+    .dash-card.dragging { opacity: .4; }
+    .dash-card.drop-before { box-shadow: 0 -3px 0 var(--accent); }
+    .dash-card.drop-after { box-shadow: 0 3px 0 var(--accent); }
+    #dash.tiles .dash-card.drop-before { box-shadow: -3px 0 0 var(--accent); }
+    #dash.tiles .dash-card.drop-after { box-shadow: 3px 0 0 var(--accent); }
+
+    /* Picked object */
+    #picked { margin-top: 12px; border: 1px dashed var(--line); border-radius: 10px; padding: 8px 6px 8px 12px; }
+    #picked details { margin-top: 6px; font-size: 12px; }
+    #picked summary { cursor: pointer; color: var(--muted); }
+    #picked dl { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; margin: 4px 0 0; }
+    #picked dt { color: var(--muted); }
+    #picked dd { margin: 0; }
+  </style>
+  <script>
+    // Startfel syns i panelen i stället för ett evigt "Connecting…": filer som inte laddas, skriptfel, ingen anslutning.
+    (() => {
+      let failed = false; // det första felet är orsaken, följdfel skriver inte över det
+      const show = (t) => { if (!window.sbConnected && !failed) document.getElementById('status').textContent = t; };
+      addEventListener('error', (e) => {
+        show(e.target === window ? `Error before connecting: ${e.message}`
+          : `Could not load ${e.target.src || "the widget's scripts"}. The folders filter/, shared/ and vendor/ must sit side by side on the host.`);
+        failed = true;
+      }, true);
+      if (window.parent !== window) setTimeout(() => show(`Still waiting for StreamBIM (widget at ${location.origin}, StreamBIM at ${document.referrer ? new URL(document.referrer).origin : 'unknown: no referrer'}). Press F12 and look in the Console for errors.`), 20000);
+    })();
+  </script>
+  <script src="../shared/tema.js"></script>
+</head>
+<body>
+  <div class="search">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Search values, types, floors, properties…" autocomplete="off" aria-label="Search" aria-controls="results">
+    <div id="results" role="listbox" aria-label="Search results"></div>
+  </div>
+  <div id="status" class="muted" role="status" aria-live="polite">Connecting to StreamBIM…</div>
+
+  <!-- Start: dashboard of saved views, quick start -->
+  <section id="home" hidden>
+    <div id="dashBox" hidden>
+      <div class="between" style="margin-top:12px">
+        <h2 style="margin:0">Dashboard</h2>
+        <div class="chips">
+          <button class="link" id="dashRefresh">Refresh</button>
+          <button class="link" id="dashExport">Export all to Excel</button>
+        </div>
+      </div>
+      <div id="dash"></div>
+    </div>
+    <h2>Quick start</h2>
+    <div id="starts" class="chips"></div>
+    <p class="muted">Or click an object in the model to filter on its values. Save a filter as a view to keep it on the dashboard.</p>
+  </section>
+
+  <!-- Filter and result -->
+  <section id="filter" hidden>
+    <div id="editBar" class="edit-bar" hidden>
+      <span>Editing view <b id="editName"></b></span>
+      <button id="editSave" class="primary">Update view</button>
+      <button id="editStop" class="link">Stop editing</button>
+    </div>
+    <div id="conds"></div>
+    <div class="add-filter">
+      <button id="addFilter" class="link" aria-haspopup="dialog">+ Add filter</button>
+    </div>
+    <div id="kpis" class="kpis"></div>
+
+    <!-- The same filtered objects as a chart or as a table; the table's column filters are the filters above -->
+    <div class="seg view-seg" role="group" aria-label="Show the result as">
+      <button id="asChart" aria-pressed="true">Chart</button><button id="asTable" aria-pressed="false">Data table</button>
+    </div>
+    <div class="card" id="chartCard" hidden>
+      <div class="card-top">
+        <span class="title" id="chartTitle"></span>
+        <div class="types" id="displays" role="group" aria-label="Chart type"></div>
+      </div>
+      <div class="settings">
+        <label id="measureBox">Show <select id="measureSel" aria-label="Show"></select></label>
+        <span>Group by <button id="groupBtn" class="set-btn" aria-haspopup="dialog"></button></span>
+        <span>Then by <button id="thenBtn" class="set-btn" aria-haspopup="dialog"></button></span>
+        <label id="maxBox">Max <select id="maxSel" aria-label="Max divisions"></select></label>
+        <button id="swap" class="link" hidden title="Swap rows and columns">⇄ Swap</button>
+      </div>
+      <div id="groups"></div>
+    </div>
+    <div class="card" id="gridCard" hidden>
+      <div class="card-top"><span class="title" id="gridTitle"></span></div>
+      <div class="grid-bar">
+        <p class="muted">Click a heading to sort, filter or chart it. Drag a heading to move it, or its edge to resize it. Click a row to find the object.</p>
+        <button id="addCol" aria-haspopup="dialog">+ Add column</button>
+      </div>
+      <div id="gridBox"></div>
+    </div>
+    <button id="measure" hidden style="margin-top:8px"></button>
+
+    <div class="actions">
+      <button id="export" class="primary">Export to Excel</button>
+      <button id="color" aria-pressed="false" title="Colors the objects in the model by the Group by property. StreamBIM picks the colors and shows the legend at the bottom left of the 3D view.">Color in model</button>
+      <button id="save">Save view</button>
+    </div>
+    <div id="saveBox" class="actions" hidden>
+      <input id="saveName" aria-label="View name">
+      <button id="saveOk" class="primary">Save</button>
+      <button id="saveNew" hidden>Save as new</button>
+    </div>
+    <div class="actions">
+      <div class="seg" role="group" aria-label="Other objects">
+        <button id="fade" aria-pressed="true">Fade others</button><button id="isolate" aria-pressed="false">Show only these</button>
+      </div>
+      <button id="zoom">Zoom to</button>
+      <button id="copy">Copy table</button>
+      <button id="clear">Clear</button>
+    </div>
+    <textarea id="copyFallback" hidden readonly aria-label="Table to copy"></textarea>
+  </section>
+
+  <div id="picked" hidden></div>
+  <p class="muted" id="indexStatus"></p>
+
+  <script src="../vendor/streambim-widget-api.min.js"></script>
+  <script type="module">
+    import { searchRows } from '../shared/streambim.js';
+    import { prepareRows, summarize, toTSV, matrix, foldCols, KINDS, MISSING, UNKNOWN_FLOOR } from '../shared/quantities.js';
+    import { FIELDS, fieldOf, labelOf, OPS, addCond, buildFilter, and, searchValues, toView, fromView, viewName, fold,
+      splitConds, valuesOf, filterLocal, crossCounts, fieldsIn, compareValues, sortBy, putView,
+      snapshot, diffSnap, addPoint, condText, moveItem, BLANK, approxConds } from './logic.js';
+    import { h, popover, pickField, resizer, dataGrid } from './ui.js';
+    import { KIND, plural } from '../shared/kinds.js';
+    import { xlsx } from '../shared/xlsx.js';
+
+    const SORT = { field: 'Name', descending: false };
+    const MAX_GROUPS = 40;       // values counted per split when objects aren't fetched (one search each)
+    const AUTO_ROWS = 5000;      // quantities are fetched automatically up to this (≈ 1 300 objects/s)
+    const MAX_MEASURE = 50000;   // ponytail: everything is held in memory (≈ 2 kB/object); split the selection if larger
+    const DATASET_MAX = 10000;   // scope objects fetched once (≈ 8 s) so the slicers filter instantly; larger scopes ask StreamBIM
+    const SLICER_ROWS = 6;       // values shown per slicer before "Show all"
+    const INDEX_TTL = 24 * 3600e3;
+    const SKIP_GROUPS = new Set(['Geometry']); // internal geometry data, not searchable
+    const MEASURES = ['area', 'length', 'volume'];
+    // Chart types as icons (Tabler outline paths). Donut and bars fold small groups into "Other".
+    const svgIcon = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    const DISPLAYS = [
+      ['donut', 'Donut', svgIcon('<path d="M10 3.2a9 9 0 1 0 10.8 10.8a1 1 0 0 0 -1 -1h-3.8a4.1 4.1 0 1 1 -5 -5v-4a.9 .9 0 0 0 -1 -.8"/><path d="M15 3.5a9 9 0 0 1 5.5 5.5h-4.5a9 9 0 0 0 -1 -1v-4.5"/>')],
+      ['bars', 'Bars', svgIcon('<path d="M4 6h10M4 12h16M4 18h7"/>')],
+      ['columns', 'Columns', svgIcon('<path d="M3 21h18M6 21v-8M11 21v-14M16 21v-5M20 21v-10"/>')],
+      ['table', 'Table', svgIcon('<path d="M3 5h18v14h-18zM3 10h18M3 15h18M9 5v14"/>')],
+    ];
+    const MAXES = [4, 6, 8, 12, 20, 0]; // 0 = all
+    const DONUT_SLOTS = 6;      // categorical colors --s1…--s6; more parts fold into "Other"
+
+    const $ = (id) => document.getElementById(id);
+    const api = () => StreamBIM.API;
+    const say = (t) => ($('status').textContent = t);
+    const err = (e) => e?.message || e?.detail || e?.code || JSON.stringify(e);
+    const nf = (n) => Number(n).toLocaleString();
+    const n1 = (v) => v.toLocaleString(undefined, { maximumFractionDigits: Math.abs(v) < 10 ? 1 : 0 });
+    const round = (v) => Math.round(v * 1000) / 1000;
+    const store = {
+      get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+      set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or blocked */ } },
+    };
+    const count = async (filter) =>
+      Number((await api().getObjectInfoForSearch({ filter, page: { limit: 1, skip: 0 }, sort: SORT }))?.meta?.total ?? 0);
+    const show = (f, v) => (v === BLANK ? '(Blanks)' : f.key === '@kind' ? plural(v) : v); // value as displayed
+    const lc = (f) => (f.sub ? f.label : f.label.toLowerCase()); // "by floor", but property names as written
+
+    let buildingId, floors = [], kinds = [], kindCounts = {}, projectId = '';
+    let dataset = null;         // the current scope's objects, see resolve()
+    let index = { keys: {} };   // value index for free-text search on values (see buildIndex)
+    let conds = [];
+    const FLOOR = FIELDS['Floor Id']; // = Location~Floor by position, see logic.js
+    let groupBy = FLOOR, measure = 'count', display = 'donut', maxDiv = 8;
+    let thenBy = null;          // second split: a matrix (stacked bars or table), as in Power BI
+    let mode = 'FADED';
+    let colored = null;         // key of the field StreamBIM is coloring by, or null
+    let state = null;           // { filter, total, objs, groups, rest, dims, active, capped }
+    let seq = 0;
+    const floorNames = () => floors.map((f) => f.name);
+
+    // ---------- value index ----------
+    // StreamBIM's quickSearch finds property names, types and objects but not values. So: list every text property
+    // per IFC type (the fieldUnion search header has them), fetch each property's values with counts, keep for a day.
+    // ponytail: a minute or two the first time in large projects (≈ 5 properties/s); search works meanwhile with what's loaded.
+    const indexKey = () => `filter-index:${projectId}:${buildingId}`;
+    async function buildIndex(force = false) {
+      const cached = store.get(indexKey());
+      if (!force && cached && Date.now() - cached.built < INDEX_TTL && cached.done) { index = cached; return showIndexStatus(); }
+      index = { built: Date.now(), done: false, keys: force ? {} : cached?.keys ?? {} };
+      showIndexStatus('Learning the project’s values…');
+      const keys = new Set();
+      await pool(kinds, 4, async (kind) => {
+        const r = await api().getObjectInfoForSearch({ filter: { rules: [[{ buildingId, propKey: '@kind', propValue: kind }]] }, page: { limit: 1, skip: 0 }, sort: SORT, fieldUnion: true }).catch(() => null);
+        for (const c of r?.header ?? []) if (c.pset && c.datatype === 'str' && !SKIP_GROUPS.has(c.pset)) keys.add(c.id);
+      });
+      const todo = [...keys].filter((k) => !index.keys[k]);
+      let done = keys.size - todo.length;
+      await pool(todo, 4, async (key) => {
+        const values = await api().valuesForObjectProperty(key).catch(() => null);
+        // More than 2 000 distinct values are ids and the like – not useful to search.
+        index.keys[key] = values && Object.keys(values).length <= 2000 ? { values } : {};
+        if (++done % 20 === 0) { showIndexStatus(`Learning the project’s values ${Math.round((done / keys.size) * 100)} %…`); store.set(indexKey(), index); }
+      });
+      index.done = true;
+      store.set(indexKey(), index);
+      showIndexStatus();
+    }
+    async function pool(items, n, fn) {
+      let i = 0;
+      await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
+    }
+    function showIndexStatus(text) {
+      const n = Object.values(index.keys).filter((k) => k.values).length;
+      $('indexStatus').replaceChildren(...[text ?? `Search knows the values of ${n} properties. `,
+        !text && h('button', { className: 'link', textContent: 'Reload', onclick: () => buildIndex(true) })].filter(Boolean));
+    }
+
+    // ---------- search ----------
+    let searchTimer, searchSeq = 0;
+    const closeResults = () => { ++searchSeq; $('results').replaceChildren(); };
+    $('q').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 200); };
+    $('q').onkeydown = (e) => {
+      if (e.key === 'Escape') { $('q').value = ''; closeResults(); }
+      if (e.key === 'Enter') $('results').querySelector('.res')?.click();
+      if (e.key === 'ArrowDown') { e.preventDefault(); $('results').querySelector('.res')?.focus(); }
+    };
+    $('results').onkeydown = (e) => {
+      const items = [...$('results').querySelectorAll('.res')], i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); items[i + 1]?.focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); (items[i - 1] ?? $('q')).focus(); }
+      if (e.key === 'Escape') { closeResults(); $('q').focus(); }
+    };
+    document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.search')) closeResults(); });
+
+    async function search() {
+      const text = $('q').value.trim(), lower = text.toLowerCase();
+      const my = ++searchSeq;
+      if (text.length < 2) return $('results').replaceChildren();
+      const section = (title, items) => items.length ? [h('div', { className: 'res-h', textContent: title }), ...items] : [];
+      const item = (main, sub, n, onclick) => h('button', { className: 'res', role: 'option', onclick: () => { $('q').value = ''; closeResults(); $('q').focus(); onclick(); } },
+        h('span', {}, h('b', { textContent: main }), sub && h('small', { textContent: sub })), n != null ? h('span', { className: 'n', textContent: nf(n) }) : h('span'));
+
+      // Immediately: IFC types (English, plural or Swedish), floors and indexed values. Then StreamBIM's quickSearch.
+      const render = (q = {}) => $('results').replaceChildren(
+        ...section('IFC types', kinds.filter((k) => `${k} ${plural(k)} ${KIND[k] ?? ''}`.toLowerCase().includes(lower)).slice(0, 4)
+          .map((k) => item(plural(k), `IFC type: ${k}`, null, () => add(FIELDS['@kind'], '=', k)))),
+        ...section('Floors', floors.filter((f) => f.name.toLowerCase().includes(lower)).slice(0, 4).map((f) => item(f.name, 'Floor', null, () => add(FLOOR, '=', f.name)))),
+        ...section('Values', searchValues(index, text).map((v) => item(v.value, labelOf(fieldOf(v.key)), v.n, () => add(fieldOf(v.key), '=', v.value)))),
+        ...section('Types', [...new Set((q.typeObject ?? []).map((t) => t.name))].slice(0, 5).map((name) => item(name, 'Type name', null, () => add(FIELDS['Type Name'], '=', name)))),
+        ...section('Properties', (q.property ?? []).slice(0, 6).map((p) => { const f = fieldOf(p.name.slice(0, p.name.lastIndexOf('~'))); return item(labelOf(f), 'Property – pick a value', null, () => add(f)); })),
+        ...section('Free text', [item(`Type name contains "${text}"`, null, null, () => add(FIELDS['Type Name'], 'contains', text)),
+          item(`Name contains "${text}"`, null, null, () => add(FIELDS['Name'], 'contains', text))]),
+        ...section('Objects', (q.object ?? []).slice(0, 4).map((o) => item(o.name, `${o.kind} – go to object`, null, () => goTo(o.id)))),
+      );
+      render();
+      try {
+        const q = await api().quickSearch(text);
+        if (my === searchSeq) render(q);
+      } catch { /* index and floors only */ }
+    }
+
+    async function goTo(guid) {
+      api().deHighlightAllObjects(); // never resolves in StreamBIM – must not be awaited
+      await api().highlightObject(guid);
+      await api().gotoObject(guid);
+    }
+
+    // ---------- conditions ----------
+    // Without a value (property picked from search): a new condition where the value is picked from a list.
+    function add(field, op = '=', value) {
+      const before = conds.length;
+      if (value === undefined) conds = [...conds, { field, op, values: [] }];
+      else conds = addCond(conds, field, op, value);
+      if (conds.length > before) conds.forEach((c, i) => (c.open = i === conds.length - 1)); // the new one open, the rest folded
+      renderConds();
+      if (value === undefined) $('conds').lastElementChild?.querySelector('input')?.focus();
+      apply();
+    }
+    const addValue = (c, v) => { v = v.trim(); if (v && !c.values.includes(v)) { c.values.push(v); renderConds(); apply(); } };
+    const toggle = (c, v) => { const i = c.values.indexOf(v); if (i < 0) c.values.push(v); else c.values.splice(i, 1); renderConds(); apply(); };
+    const focusKey = (el, key) => { el.dataset.focus = key; return el; }; // keeps focus when the list is redrawn
+
+    // Each condition is a slicer: header (name, comparison, clear, remove) and, when open, its values.
+    // "is" / "is not" get a checkbox per value with its count; other comparisons take typed values.
+    function renderConds() {
+      const focus = document.activeElement?.dataset?.focus;
+      const { local } = splitConds(conds);
+      $('conds').replaceChildren(...conds.map((c, i) => {
+        const open = c.open ?? true;
+        const op = h('select', { ariaLabel: `Comparison for ${labelOf(c.field)}`, onchange: () => { c.op = op.value; if (c.op === 'hasValue') c.values = []; renderConds(); apply(); } },
+          ...OPS.filter(([v]) => !c.field.eqOnly || v === '=' || v === c.op).map(([v, l]) => h('option', { value: v, textContent: l, selected: v === c.op })));
+        // Most values ticked (e.g. unticked in the table's filter list): "All except Plan 01".
+        const all = !open && c.op === '=' && c.values.length > 1 && local.includes(c) && dataset?.objs
+          ? new Set(dataset.objs.flatMap((o) => { const vs = valuesOf(o, c.field); return vs.length ? vs : [BLANK]; })) : null;
+        const left = all && [...all].filter((v) => !c.values.includes(v));
+        const summary = left && left.length < c.values.length ? (left.length ? `All except ${left.map((v) => show(c.field, v)).join(', ')}` : 'All')
+          : c.values.length ? c.values.map((v) => show(c.field, v)).join(c.op === '!=' ? ' and ' : ', ') : c.op === 'hasValue' ? '' : 'All';
+        const head = h('div', { className: 'cond-top' },
+          h('button', { className: 'cond-name', ariaExpanded: String(open), title: labelOf(c.field), onclick: () => { c.open = !open; renderConds(); } },
+            h('b', { textContent: labelOf(c.field) }), !open && h('span', { className: 'sum', textContent: summary })),
+          op,
+          open && c.values.length > 0 && h('button', { className: 'link', textContent: 'Clear', onclick: () => { c.values = []; renderConds(); apply(); } }),
+          h('button', { className: 'x', textContent: '✕', title: 'Remove filter', ariaLabel: `Remove filter ${labelOf(c.field)}`, onclick: () => { conds.splice(i, 1); renderConds(); apply(); } }));
+        const body = !open || c.op === 'hasValue' ? null : (c.op === '=' || c.op === '!=') && slicer(c, i, local) || typed(c, i);
+        return h('div', { className: 'cond' }, head, body);
+      }));
+      if (focus) { const el = $('conds').querySelector(`[data-focus="${CSS.escape(focus)}"]`); el?.focus(); }
+      $('home').hidden = conds.length > 0;
+      $('filter').hidden = !conds.length;
+      // StreamBIM cancels a running search when another one starts: reset first, then let the dashboard search.
+      if (!conds.length) { setEditing(null); clearView().finally(renderHome); }
+    }
+
+    // Checkboxes. Counts are cross-filtered (the objects passing every other filter) when the scope's objects are
+    // fetched; for the scope itself, or a scope too large to fetch, they are the project's counts.
+    function slicer(c, i, local) {
+      const cross = !!dataset?.objs && local.includes(c);
+      const counts = cross ? crossCounts(dataset.objs, local, c) : projectValues(c.field);
+      if (counts === null) return h('div', { className: 'muted', textContent: 'Loading values…' });
+      let items = Object.entries(counts).map(([v, n]) => ({ v, n: Number(n) || 0 }));
+      if (!items.length) return null; // no list of values (e.g. Name): type them
+      for (const v of c.values) if (!(v in counts)) items.push({ v, n: 0 });
+      const floorRank = (v) => { const k = floorNames().indexOf(v); return k < 0 ? 1e9 : k; };
+      items.sort((a, b) => (a.v === BLANK) - (b.v === BLANK) || (c.field.key === FLOOR.key ? floorRank(a.v) - floorRank(b.v)
+        : b.n - a.n || a.v.localeCompare(b.v, undefined, { numeric: true }))); // (Blanks) last
+      const q = (c.find ?? '').trim().toLowerCase();
+      const shown = c.all ? items.filter((it) => !q || `${it.v} ${show(c.field, it.v)}`.toLowerCase().includes(q)).slice(0, 300)
+        : items.filter((it, k) => k < SLICER_ROWS || c.values.includes(it.v));
+      return h('div', { className: 'opts' },
+        c.all && items.length > 10 && focusKey(h('input', { className: 'find', type: 'search', value: c.find ?? '', placeholder: `Find among ${nf(items.length)}…`, ariaLabel: `Find a value of ${labelOf(c.field)}`,
+          oninput: (e) => { c.find = e.target.value; renderConds(); } }), `${i}:find`),
+        ...shown.map((it) => h('label', { className: `opt${cross && !it.n ? ' zero' : ''}`, title: it.v },
+          focusKey(h('input', { type: 'checkbox', checked: c.values.includes(it.v), onchange: () => toggle(c, it.v) }), `${i}:${it.v}`),
+          h('span', { className: 'lbl', textContent: show(c.field, it.v) }),
+          h('span', { className: 'n', textContent: it.n ? nf(it.n) : '' }))),
+        items.length > SLICER_ROWS && h('button', { className: 'link', textContent: c.all ? 'Show fewer' : `Show all ${nf(items.length)}`,
+          onclick: () => { c.all = !c.all; c.find = ''; renderConds(); } }));
+    }
+
+    // Typed values as chips, with suggestions (contains, starts with, greater/less than, and fields without a value list).
+    function typed(c, i) {
+      const list = h('datalist', { id: `v${i}` });
+      const more = focusKey(h('input', { className: 'more', placeholder: c.values.length ? '+ or…' : 'type a value', autocomplete: 'off', ariaLabel: `Add a value for ${labelOf(c.field)}` }), `${i}:more`);
+      more.setAttribute('list', list.id);
+      more.onfocus = () => { if (!list.childElementCount) list.replaceChildren(...Object.entries(projectValues(c.field) ?? {}).sort((a, b) => (b[1] || 0) - (a[1] || 0)).slice(0, 300)
+        .map(([v, n]) => h('option', { value: v, label: n ? `${n} pcs` : show(c.field, v) }))); };
+      more.onkeydown = (e) => { if (e.key === 'Enter') addValue(c, more.value); };
+      // Picked from the list (no Enter): exact values only, so half-typed text isn't added.
+      more.oninput = () => { if ([...list.options].some((o) => o.value === more.value)) addValue(c, more.value); };
+      return h('div', { className: 'chips' },
+        ...c.values.flatMap((v, j) => [
+          j > 0 && h('span', { className: 'or', textContent: c.op === '!=' ? 'and' : 'or' }),
+          h('span', { className: 'chip', title: v }, show(c.field, v), h('button', { className: 'x', textContent: '✕', ariaLabel: `Remove ${v}`, onclick: () => { c.values.splice(j, 1); renderConds(); apply(); } })),
+        ]),
+        more, list);
+    }
+
+    // The project's values of a field with counts: from the index, the floors, the IFC types or StreamBIM.
+    // null while loading (redrawn when they arrive); {} when there is no list (Name, Type name).
+    const projectVals = new Map();
+    function projectValues(field) {
+      if (field.key === FLOOR.key) return Object.fromEntries(floors.map((f) => [f.name, '']));
+      if (field.key === '@kind') return kindCounts;
+      if (index.keys[field.key]?.values) return index.keys[field.key].values;
+      if (field.key === 'Name' || field.key === 'Type Name') return {};
+      if (!projectVals.has(field.key)) {
+        projectVals.set(field.key, null);
+        api().valuesForObjectProperty(field.key).catch(() => ({})).then((v) => { projectVals.set(field.key, v ?? {}); renderConds(); });
+      }
+      return projectVals.get(field.key);
+    }
+
+    // Properties to filter, split or show as columns: the ones the fetched objects have (or the project's index).
+    function allFields() {
+      const props = dataset?.fields ?? Object.keys(index.keys).filter((k) => index.keys[k].values).map(fieldOf);
+      return [FLOOR, FIELDS['@kind'], FIELDS['Type Name'], ...conds.map((c) => c.field), ...props]
+        .filter((f, i, all) => all.findIndex((g) => g.key === f.key) === i);
+    }
+
+    // + Add filter: a property, shown as a slicer.
+    $('addFilter').onclick = (e) => pickField({ anchor: e.currentTarget,
+      fields: allFields().filter((f) => !conds.some((c) => c.field.key === f.key)), onPick: (f) => add(f) });
+
+    // ---------- analysis (shared by the filter view and the dashboard) ----------
+    // A field locked to a single "is" value gives one row: split by the first free one instead.
+    function freeGroupBy(cs, g) {
+      const fixed = new Set(cs.filter((c) => c.op === '=' && c.values.length === 1).map((c) => c.field.key));
+      return fixed.has(g.key) ? [FLOOR, FIELDS['@kind'], FIELDS['Type Name']].find((f) => !fixed.has(f.key)) ?? g : g;
+    }
+
+    // Objects with every property and quantity, straight from the search (fieldUnion). shared/quantities.js sums.
+    const fetchObjs = async (filter, max) => prepareRows(await searchRows(api(), filter, { max, page: 5000, fieldUnion: true }));
+
+    // Power BI style: the scope (first filter, plus comparisons only StreamBIM can do) is fetched once with every
+    // property; the other filters are applied here, instantly, and count each other's values (crossCounts).
+    // StreamBIM still gets the whole filter, for the 3D view. null = no filter restricts anything yet.
+    const datasets = new Map(); // ponytail: the last 3 scopes kept in memory (≈ 20 MB per 10 000 objects)
+    async function scopeObjs(scopeFilter, onFetch) {
+      const key = JSON.stringify(scopeFilter);
+      if (datasets.has(key)) return datasets.get(key);
+      const n = await count(scopeFilter);
+      const ds = { key, n, objs: null, fields: null };
+      if (n <= DATASET_MAX) {
+        onFetch?.(n);
+        ds.objs = await fetchObjs(scopeFilter, DATASET_MAX);
+        ds.fields = fieldsIn(ds.objs);
+      }
+      datasets.set(key, ds);
+      if (datasets.size > 3) datasets.delete(datasets.keys().next().value);
+      return ds;
+    }
+    async function resolve(cs, onFetch) {
+      const { scope, local } = splitConds(cs);
+      const scopeFilter = buildFilter(scope, { buildingId });
+      if (!scopeFilter) return null;
+      const ds = await scopeObjs(scopeFilter, onFetch);
+      // Values each filter can have within the scope: lets buildFilter turn "most of them" into "not the others".
+      const universe = (c) => (ds.objs && local.includes(c) ? [...new Set(ds.objs.flatMap((o) => valuesOf(o, c.field)))] : null);
+      const filter = buildFilter(cs, { buildingId, universe });
+      const objs = ds.objs && filterLocal(ds.objs, local);
+      return { ds, filter, objs, total: objs ? objs.length : await count(filter) };
+    }
+
+    // With fetched objects everything is counted here, with quantities. Otherwise: count per value, one search each.
+    async function analyze(filter, field, total, objs) {
+      const cond = (v) => (v === MISSING || v === UNKNOWN_FLOOR ? null : { buildingId, ...field.base, operator: '=', propValue: v });
+      if (objs) {
+        const s = summarize(objs, field.group, floorNames());
+        const groups = s.groups.map((g) => ({ label: g, n: s.dims.count.byGroup[g], cond: cond(g) }));
+        return { groups, dims: s.dims, rest: 0, capped: objs.length < total ? objs.length : 0 };
+      }
+      let groups, capped = 0;
+      if (field.key === FLOOR.key) groups = floors.map((f) => ({ label: f.name, cond: cond(f.name) }));
+      else if (field.key === 'Name' || field.key === 'Type Name') {
+        const { rows } = await searchRows(api(), filter, { max: 3000 });
+        const tally = {};
+        for (const r of rows) { const v = r[field.key] || MISSING; tally[v] = (tally[v] ?? 0) + 1; }
+        groups = Object.entries(tally).map(([v, n]) => ({ label: v, n, cond: cond(v) }));
+        if (rows.length < total) capped = rows.length;
+      } else {
+        const values = field.key === '@kind' ? Object.fromEntries(kinds.map((k) => [k, 0])) : index.keys[field.key]?.values ?? await api().valuesForObjectProperty(field.key);
+        groups = Object.entries(values).sort((a, b) => b[1] - a[1]).slice(0, MAX_GROUPS).map(([v]) => ({ label: v, cond: cond(v) }));
+      }
+      await pool(groups.filter((g) => g.n == null), 8, async (g) => (g.n = await count(and(filter, g.cond))));
+      groups = groups.filter((g) => g.n > 0);
+      return { groups, dims: null, rest: capped ? 0 : total - groups.reduce((s, g) => s + g.n, 0), capped };
+    }
+
+    // Value of a group in the chosen measure; measures missing from the data fall back to count.
+    const measureOf = (dims, m) => (m !== 'count' && dims?.[m] ? m : 'count');
+    const valueOf = (g, dims, m) => (m === 'count' ? g.n : dims[m].byGroup[g.label] ?? 0);
+    const unitOf = (dims, m) => (m === 'count' ? 'pcs' : dims[m].unit);
+    const fmt = (v, m) => (m === 'count' ? nf(v) : n1(v));
+    // Floors keep the building's order; everything else largest first, missing last.
+    const sorted = (groups, field, dims, m) => field.key === FLOOR.key ? groups
+      : [...groups].sort((a, b) => !a.cond - !b.cond || valueOf(b, dims, m) - valueOf(a, dims, m));
+
+    // ---------- charts ----------
+    // Donut: total in the middle, legend with value and share, ≤ 6 colored parts + Other.
+    // Bars: ranked, one hue. Columns: one hue, floors in building order. Table: every group with all quantities.
+    function chart({ field, groups, dims, m, kind, max = 8, rest = 0, total, active, onPick, compact = false }) {
+      const unit = unitOf(dims, m);
+      const ordered = field.key === FLOOR.key;
+      const items = sorted(groups, field, dims, m).map((g) => ({ g, label: show(field, g.label), v: valueOf(g, dims, m) }));
+      const limit = (n) => (max ? Math.min(max, n) : n);
+      const pick = (it) => !it.other && it.g?.cond && onPick ? () => onPick(it.g) : null;
+      const sel = (it) => String(!!active && it.g === active);
+      const tip = (it) => `${it.label}: ${fmt(it.v, m)} ${unit}`;
+
+      if (kind === 'donut') {
+        const list = fold(items.filter((i) => i.v > 0), limit(DONUT_SLOTS + 1)).filter((i) => i.v > 0);
+        const sum = list.reduce((a, i) => a + i.v, 0) || 1;
+        const color = (it, i) => (it.other ? 'var(--other)' : `var(--s${i + 1})`);
+        const size = compact ? 96 : 132, R = 46, C = 2 * Math.PI * R, gap = list.length > 1 ? 1.2 : 0;
+        const NS = 'http://www.w3.org/2000/svg';
+        const el = (tag, attrs, ...kids) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); e.append(...kids); return e; };
+        let off = 0;
+        const svg = el('svg', { viewBox: '0 0 120 120', width: size, height: size, role: 'img', 'aria-label': list.map(tip).join(', ') },
+          ...list.map((it, i) => {
+            const len = (it.v / sum) * C;
+            const c = el('circle', { cx: 60, cy: 60, r: R, fill: 'none', style: `stroke:${color(it, i)}`, 'stroke-width': it.g && it.g === active ? 20 : 16,
+              'stroke-dasharray': `${Math.max(len - gap, 0.6)} ${C}`, 'stroke-dashoffset': -off, transform: 'rotate(-90 60 60)' }, el('title', {}, tip(it)));
+            off += len;
+            const p = pick(it);
+            if (p) { c.setAttribute('data-pick', ''); c.addEventListener('click', p); }
+            return c;
+          }),
+          el('text', { x: 60, y: m === 'count' ? 66 : 62, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 600, style: 'fill:currentColor' }, fmt(sum, m)),
+          m !== 'count' ? el('text', { x: 60, y: 78, 'text-anchor': 'middle', 'font-size': 10, style: 'fill:var(--muted)' }, unit) : '');
+        return h('div', { className: list.some((i) => i.label.length > 16) ? 'donut stack' : 'donut' }, svg,
+          h('ul', { className: 'legend' }, ...list.map((it, i) => h('li', { className: it.other ? 'other' : '', ariaSelected: sel(it), title: tip(it), onclick: pick(it) },
+            h('span', { className: 'sw', style: `background:${color(it, i)}` }), h('span', { className: 'lbl', textContent: it.label }),
+            !compact && h('span', { className: 'num', textContent: fmt(it.v, m) }), h('span', { className: 'pct', textContent: `${Math.round((it.v / sum) * 100)} %` })))));
+      }
+      if (kind === 'bars') {
+        const list = fold(items, compact ? limit(5) : limit(items.length), { ordered });
+        const top = Math.max(...list.map((i) => i.v), 1e-9);
+        return h('div', { className: 'hbars' }, ...list.map((it) => h('div', { className: `hbar${it.other ? ' other' : ''}`, ariaSelected: sel(it), title: tip(it), onclick: pick(it) },
+          h('div', { className: 'between' }, h('span', { className: 'lbl', textContent: it.label }), h('span', { textContent: `${fmt(it.v, m)} ${unit}` })),
+          h('div', { className: 'bar' }, h('i', { style: `width:${(it.v / top) * 100}%` })))));
+      }
+      if (kind === 'columns') {
+        const list = fold(items, compact ? limit(12) : limit(items.length), { ordered });
+        const top = Math.max(...list.map((i) => i.v), 1e-9);
+        return h('div', { className: `cols${compact ? ' compact' : ''}`, role: 'list' }, ...list.map((it) =>
+          h('div', { className: `col${it.other ? ' other' : ''}`, role: 'listitem', title: tip(it), ariaSelected: sel(it), onclick: pick(it) },
+            !compact && list.length <= 10 && h('div', { className: 'v', textContent: fmt(it.v, m) }),
+            h('div', { className: 'area' }, h('i', { style: `height:${(it.v / top) * 100}%` })),
+            h('div', { className: 't', textContent: it.label }))));
+      }
+      // table: every group, count and all quantities (compact: the 5 largest)
+      const cols = compact ? [] : MEASURES.filter((k) => dims?.[k]);
+      const list = compact ? fold(items, 5) : items;
+      const top = Math.max(...list.map((i) => i.v), 1e-9);
+      return h('table', {},
+        !compact && h('thead', {}, h('tr', {}, h('th', { textContent: field.label }), h('th', { textContent: 'pcs' }), ...cols.map((k) => h('th', { textContent: dims[k].unit })))),
+        h('tbody', {},
+          ...list.map((it) => h('tr', { className: pick(it) ? 'pick' : '', ariaSelected: sel(it), title: pick(it) ? 'Show only these in the model' : '', onclick: pick(it) },
+            h('td', {}, h('div', { className: 'lbl', textContent: it.label }), h('div', { className: 'bar' }, h('i', { style: `width:${(it.v / top) * 100}%` }))),
+            compact ? h('td', { textContent: `${fmt(it.v, m)} ${unit}` }) : h('td', { textContent: nf(it.g.n) }),
+            ...cols.map((k) => h('td', { textContent: n1(dims[k].byGroup[it.g.label] ?? 0) })))),
+          !compact && rest > 0 && h('tr', { className: 'rest' }, h('td', { textContent: 'No value / other' }), h('td', { textContent: nf(rest) }), ...cols.map(() => h('td')))),
+        !compact && groups.length > 1 && h('tfoot', {}, h('tr', {}, h('td', { textContent: 'Total' }), h('td', { textContent: nf(total) }), ...cols.map((k) => h('td', { textContent: n1(dims[k].total) })))));
+    }
+
+    // Matrix (Then by), from the fetched objects. Bars: one stacked bar per row, a color per column value
+    // (≤ 6 + Other), rows folded by Max. Table: every row, columns folded by Max, row and column totals,
+    // cells shaded by value (one hue).
+    const measureFn = (dims, m) => (m === 'count' ? () => 1 : (o) => dims[m].byObject[o.guid] ?? 0);
+    const matrixOf = (objs, field, then, dims, m) => matrix(objs, field.group, then.group, { value: measureFn(dims, m), floorNames: floorNames() });
+    function matrixChart({ field, then, groups, objs, dims, m, kind, max = 8, active, onPick, compact = false }) {
+      const full = matrixOf(objs, field, then, dims, m);
+      const unit = unitOf(dims, m);
+      const rows = sorted(groups, field, dims, m).filter((g) => full.rowTotal[g.label]);
+      const sel = (g) => String(!!active && g === active);
+      if (kind !== 'table') {
+        const mat = foldCols(full, DONUT_SLOTS + 1);
+        const colName = (c) => (mat.other && c === mat.other ? c : show(then, c));
+        const color = (c, i) => (mat.other && c === mat.other ? 'var(--other)' : `var(--s${i + 1})`);
+        const items = fold(rows.map((g) => ({ g, label: show(field, g.label), v: mat.rowTotal[g.label] })), compact ? 5 : max || rows.length, { ordered: field.key === FLOOR.key });
+        const kept = new Set(items.filter((it) => !it.other).map((it) => it.g.label));
+        const cellsOf = (it) => (!it.other ? mat.cell[it.g.label] ?? {}
+          : Object.fromEntries(mat.cols.map((c) => [c, rows.filter((g) => !kept.has(g.label)).reduce((s, g) => s + (mat.cell[g.label]?.[c] ?? 0), 0)])));
+        const top = Math.max(...items.map((it) => it.v), 1e-9);
+        return h('div', {},
+          h('ul', { className: 'series', ariaLabel: then.label }, ...mat.cols.map((c, i) => h('li', { title: colName(c) },
+            h('span', { className: 'sw', style: `background:${color(c, i)}` }), h('span', { textContent: colName(c) })))),
+          h('div', { className: 'hbars' }, ...items.map((it) => {
+            const cells = cellsOf(it);
+            return h('div', { className: `hbar${it.other ? ' other' : ''}`, ariaSelected: it.other ? 'false' : sel(it.g), onclick: !it.other && it.g.cond && onPick ? () => onPick(it.g) : null },
+              h('div', { className: 'between' }, h('span', { className: 'lbl', textContent: it.label, title: it.label }), h('span', { textContent: `${fmt(it.v, m)} ${unit}` })),
+              h('div', { className: 'bar stack', style: `width:${(it.v / top) * 100}%` }, ...mat.cols.map((c, i) => (cells[c]
+                ? h('i', { style: `flex:${cells[c]};background:${color(c, i)}`, title: `${it.label} · ${colName(c)}: ${fmt(cells[c], m)} ${unit}` }) : null))));
+          })));
+      }
+      const mat = foldCols(full, max);
+      const colName = (c) => (mat.other && c === mat.other ? c : show(then, c));
+      const heat = Math.max(...rows.flatMap((g) => mat.cols.map((c) => (mat.other && c === mat.other ? 0 : mat.cell[g.label]?.[c] ?? 0))), 1e-9);
+      // Dynamic: click a heading to sort the rows by it (largest first, then smallest, then off), drag its edge to resize.
+      const ms = matView.sort;
+      const getters = { __row: (g) => show(field, g.label), __total: (g) => mat.rowTotal[g.label] };
+      const body = ms ? sortBy(rows, getters[ms.col] ?? ((g) => mat.cell[g.label]?.[ms.col] ?? null), ms.dir) : rows;
+      const keys = ['__row', ...mat.cols, '__total'];
+      const W = (k) => matView.widths[k] ?? (k === '__row' ? 130 : 84);
+      const cols = keys.map((k) => h('col', { style: `width:${W(k)}px` }));
+      const table = h('table', { className: 'matrix', style: `width:${keys.reduce((s, k) => s + W(k), 0)}px` });
+      const th = (k, i, text) => {
+        const s = ms?.col === k ? ms.dir : null;
+        return h('th', { title: `${text} – click to sort`, ariaSort: s ? (s === 'asc' ? 'ascending' : 'descending') : 'none',
+          onclick: () => { const first = k === '__row' ? 'asc' : 'desc', next = first === 'asc' ? 'desc' : 'asc';
+            matView.sort = !s ? { col: k, dir: first } : s === first ? { col: k, dir: next } : null; render(); } },
+          h('span', { textContent: text }), s && h('span', { className: 'g-i', textContent: s === 'asc' ? ' ↑' : ' ↓' }),
+          resizer(() => W(k), (w) => { matView.widths[k] = w; cols[i].style.width = `${w}px`; table.style.width = `${keys.reduce((a, x) => a + W(x), 0)}px`; }));
+      };
+      table.append(
+        h('colgroup', {}, ...cols),
+        h('thead', {}, h('tr', {}, th('__row', 0, `${field.label} \\ ${then.label}${m === 'count' ? '' : ` (${unit})`}`),
+          ...mat.cols.map((c, i) => th(c, i + 1, colName(c))), th('__total', keys.length - 1, 'Total'))),
+        h('tbody', {}, ...body.map((g) => h('tr', { className: g.cond && onPick ? 'pick' : '', ariaSelected: sel(g), onclick: g.cond && onPick ? () => onPick(g) : null },
+          h('td', { textContent: show(field, g.label), title: show(field, g.label) }),
+          ...mat.cols.map((c) => {
+            const v = mat.cell[g.label]?.[c];
+            const shade = v && !(mat.other && c === mat.other) ? `background:color-mix(in srgb, var(--s1) ${Math.round(6 + 40 * (v / heat))}%, transparent)` : '';
+            return h('td', { textContent: v ? fmt(v, m) : '', style: shade, title: v ? `${show(field, g.label)} · ${colName(c)}: ${fmt(v, m)} ${unit}` : '' });
+          }),
+          h('td', { className: 'tot', textContent: fmt(mat.rowTotal[g.label], m) })))),
+        h('tfoot', {}, h('tr', {}, h('td', { textContent: 'Total' }), ...mat.cols.map((c) => h('td', { textContent: fmt(mat.colTotal[c], m) })), h('td', { textContent: fmt(mat.total, m) }))));
+      return h('div', { className: 'scroll' }, table);
+    }
+    const matView = { sort: null, widths: {} }; // the matrix table's sort and column widths, kept while you work
+
+    // ---------- home: dashboard and quick start ----------
+    function renderHome() {
+      // Quick start: A/K types first, then the rest, as the project has them.
+      const order = KINDS.map(([k]) => k).filter((k) => kinds.includes(k));
+      $('starts').replaceChildren(...[...order, ...kinds.filter((k) => !order.includes(k))].slice(0, 14)
+        .map((k) => h('button', { className: 'pill', textContent: plural(k), onclick: () => add(FIELDS['@kind'], '=', k) })));
+      renderDash();
+    }
+
+    // ponytail: views are stored in this browser per project. Sharing them with the team needs storage of its own (backend).
+    const viewsKey = () => `filter-views:${projectId}:${buildingId}`;
+    const views = () => store.get(viewsKey()) ?? [];
+    const results = new Map(); // view name → computed result, kept for the session (Refresh recomputes)
+
+    // A saved view against the model as it is now.
+    async function computeView(v) {
+      const r = fromView(v);
+      const field = freeGroupBy(r.conds, r.groupBy ?? FLOOR);
+      // StreamBIM counts directly; a view with many ticked values goes through the scope's objects instead.
+      let got;
+      try { const f = buildFilter(r.conds, { buildingId }); got = f && { filter: f, objs: null, total: await count(f) }; }
+      catch { got = await resolve(r.conds); }
+      const { filter = null, total = 0 } = got ?? {};
+      const needObjs = !got?.objs && total > 0 && (total <= AUTO_ROWS || ((r.measure !== 'count' || r.thenBy) && total <= MAX_MEASURE));
+      const objs = needObjs ? await fetchObjs(filter, MAX_MEASURE) : got?.objs ?? null;
+      const res = total ? await analyze(filter, field, total, objs) : { groups: [], dims: null, rest: 0, capped: 0 };
+      return { ...r, view: v, filter, field, total, objs, ...res, m: measureOf(res.dims, r.measure), at: new Date() };
+    }
+
+    // ---------- dashboard ----------
+    // Each saved view is a card. Narrow panel: a list (name, main figure, change since the baseline, a thin bar) whose
+    // cards unfold in place. Full screen: tiles side by side, unfolded. A card shows the view's last stored snapshot at
+    // once and the live figures when computed. Stored with the view (logic.js snapshot): base = the baseline that
+    // changes are counted from, last = the latest result, history = trend points.
+    const wideDash = matchMedia('(min-width: 720px)');
+    wideDash.addEventListener('change', () => { if (!$('home').hidden) renderDash(); });
+    const dashOpen = new Set(); // unfolded cards in the narrow panel (names)
+    const MISSING_LABELS = [MISSING, UNKNOWN_FLOOR];
+    const snapOf = (r) => snapshot(r, { at: +r.at, missingLabels: MISSING_LABELS });
+    const patchView = (name, patch) => store.set(viewsKey(), views().map((v) => (v.name === name ? { ...v, ...patch } : v)));
+    const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    const fmtTime = (t) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const MEAS = { count: 'Count', area: 'Area', length: 'Length', volume: 'Volume' };
+    const fmtM = (k, v, snap) => (k === 'count' ? nf(v) : `${n1(v)} ${snap.units[k]}`);
+    const signed = (k, d, snap) => (!d ? '±0' : `${d > 0 ? '+' : '−'}${fmtM(k, Math.abs(d), snap)}`);
+    const viewSubject = (v) => { const k = v.conds.filter((c) => c.key === '@kind' && c.op === '=' && c.values.length); return k.length === 1 && k[0].values.length === 1 ? plural(k[0].values[0]) : 'Objects'; };
+
+    async function renderDash() {
+      const list = views();
+      $('dashBox').hidden = !list.length;
+      $('dash').classList.toggle('tiles', wideDash.matches);
+      const my = ++dashSeq;
+      const cards = list.map((v) => {
+        const r = results.get(v.name) ?? null;
+        const c = { v, r, snap: r && snapOf(r), el: h('div', { className: 'card dash-card', draggable: true }) };
+        dragCard(c.el, v.name);
+        drawCard(c);
+        return c;
+      });
+      $('dash').replaceChildren(...cards.map((c) => c.el));
+      // One view at a time, so StreamBIM isn't flooded; cached for the session (Refresh recomputes).
+      for (const c of cards) {
+        if (my !== dashSeq) return;
+        if (c.r) continue;
+        try {
+          c.r = await computeView(c.v).catch(() => computeView(c.v)); // one retry: StreamBIM may cancel a search
+          results.set(c.v.name, c.r);
+          c.snap = snapOf(c.r);
+          const stored = views().find((x) => x.name === c.v.name) ?? c.v;
+          const patch = { last: c.snap, base: stored.base ?? c.snap, history: addPoint(stored.history, c.snap.at, c.snap.totals[c.r.m] ?? c.snap.totals.count) };
+          patchView(c.v.name, patch);
+          Object.assign(c.v, patch);
+        } catch (e) { c.error = err(e); }
+        if (my === dashSeq) drawCard(c);
+      }
+    }
+    let dashSeq = 0;
+    $('dashRefresh').onclick = () => { results.clear(); renderDash(); };
+
+    function drawCard(c) {
+      const { v, r } = c;
+      const wide = wideDash.matches, open = wide || dashOpen.has(v.name);
+      const snap = c.snap ?? v.last ?? null; // live, or the stored one while computing
+      const m = snap && (v.measure in snap.totals ? v.measure : 'count');
+      const d = snap && diffSnap(snap, v.base);
+      const other = snap && (m === 'count' ? Object.keys(snap.totals).find((k) => k !== 'count') : 'count');
+      const status = c.error ? `Could not compute: ${c.error}` : !c.snap ? 'Updating…' : '';
+      const head = h(wide ? 'div' : 'button', { className: 'dash-head', ...(!wide && { ariaExpanded: String(open), title: open ? 'Fold' : 'Show the details',
+        onclick: () => { if (dashOpen.has(v.name)) dashOpen.delete(v.name); else dashOpen.add(v.name); drawCard(c); } }) },
+        h('span', { className: 'dash-name', textContent: v.name }),
+        h('span', { className: 'dash-n', textContent: snap ? fmtM(m, snap.totals[m], snap) : '…' }));
+      const sub = h('div', { className: 'dash-sub' },
+        h('span', { textContent: [viewSubject(v), other && fmtM(other, snap.totals[other], snap)].filter(Boolean).join(' · ') }),
+        d && h('span', { className: d.totals[m] ? 'delta' : 'delta zero', textContent: `${signed(m, d.totals[m], snap)} since ${fmtDate(d.since)}` }));
+      // Folded: a thin bar of the largest groups (≤ 4 + other), in the view's measure.
+      const parts = snap ? Object.entries(snap.byGroup).map(([g, x]) => [g, x[m] ?? 0]).filter(([, x]) => x > 0).sort((a, b) => b[1] - a[1]) : [];
+      const bar = !open && parts.length > 0 && h('div', { className: 'dash-bar', ariaHidden: 'true' },
+        ...parts.slice(0, 4).map(([g, x], i) => h('i', { style: `flex:${x};background:var(--s${i + 1})`, title: g })),
+        parts.length > 4 && h('i', { style: `flex:${parts.slice(4).reduce((s, [, x]) => s + x, 0)};background:var(--other)` }));
+      c.el.replaceChildren(...[head, sub, status && h('div', { className: c.error ? 'warn' : 'muted', textContent: status }), bar,
+        open && snap && cardDetails(c, snap, m, d)].flat(Infinity).filter(Boolean));
+      c.el.classList.toggle('open', open);
+    }
+
+    // Unfolded: filter, every measure with its change, the view's chart, the largest changes, trend, data quality.
+    function cardDetails(c, snap, m, d) {
+      const { v, r } = c;
+      const conds = fromView(v).conds.filter((x) => x.values.length || x.op === 'hasValue');
+      const changes = d ? Object.entries(d.groups).map(([g, x]) => [g, x[m] ?? 0]).filter(([, x]) => x).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])) : [];
+      const field = snap.field ? fieldOf(snap.field) : null;
+      const quality = [
+        m !== 'count' && snap.missing[m] > 0 && `${nf(snap.missing[m])} ${viewSubject(v).toLowerCase()} have no ${m}`,
+        snap.noValue > 0 && field && `${nf(snap.noValue)} have no ${field.label.toLowerCase()}`,
+      ].filter(Boolean);
+      const then = r?.thenBy && r.objs && r.thenBy.key !== r.field.key ? r.thenBy : null;
+      return [
+        h('div', { className: 'muted dash-meta', textContent: [`Updated ${fmtTime(snap.at)}`, v.base && `baseline ${fmtDate(v.base.at)}`].filter(Boolean).join(' · ') }),
+        conds.length > 0 && h('div', { className: 'chips dash-filter' }, ...conds.map((x) => h('span', { className: 'tag', textContent: condText(x, show), title: condText(x, show, 50) }))),
+        h('div', { className: 'kpis dash-kpis' }, ...Object.keys(snap.totals).map((k) => h('div', { className: 'kpi' },
+          h('span', { textContent: MEAS[k] }), h('b', { textContent: fmtM(k, snap.totals[k], snap) }),
+          d && k in d.totals && h('small', { className: d.totals[k] ? 'delta' : 'delta zero', textContent: signed(k, d.totals[k], snap) })))),
+        !r ? null : then ? matrixChart({ field: r.field, then, groups: r.groups, objs: r.objs, dims: r.dims, m: r.m, kind: 'bars', max: r.max })
+          : chart({ field: r.field, groups: r.groups, dims: r.dims, m: r.m, kind: r.display, max: r.max, rest: r.rest, total: r.capped || r.total }),
+        changes.length > 0 && h('div', { className: 'changes' }, h('div', { className: 'muted', textContent: `Largest changes since ${fmtDate(d.since)}` }),
+          ...changes.slice(0, 5).map(([g, x]) => h('div', {}, h('span', { className: 'lbl', textContent: field ? show(field, g) : g }), h('span', { className: 'delta', textContent: signed(m, x, snap) })))),
+        (v.history?.length ?? 0) > 1 && h('div', { className: 'trend' },
+          h('span', { textContent: `${MEAS[m] ?? 'Total'}, last ${v.history.length} updates` }), sparkline(v.history, (x) => fmtM(m, x, snap))),
+        ...quality.map((q) => h('p', { className: 'warn', textContent: `⚠ ${q}` })),
+        h('div', { className: 'dash-actions' },
+          h('button', { className: 'link', textContent: 'Edit', title: 'Open the view to change it', onclick: () => openView(v) }),
+          c.snap && d && Object.values(d.totals).some(Boolean) && h('button', { className: 'link', textContent: 'Set as baseline',
+            title: 'Count changes from today’s figures', onclick: () => { patchView(v.name, { base: c.snap }); v.base = c.snap; drawCard(c); } }),
+          h('button', { className: 'link', textContent: 'Delete', onclick: () => deleteView(v.name) })),
+      ];
+    }
+
+    // A small line of the trend points (one hue, the last point marked), values on hover.
+    function sparkline(points, fmt) {
+      const W = 110, H = 22, vs = points.map((p) => p.v), lo = Math.min(...vs), span = Math.max(...vs) - lo || 1;
+      const xy = points.map((p, i) => [3 + (i / (points.length - 1)) * (W - 6), H - 3 - ((p.v - lo) / span) * (H - 6)]);
+      const NS = 'http://www.w3.org/2000/svg', el = (t, a) => { const e = document.createElementNS(NS, t); for (const [k, x] of Object.entries(a)) e.setAttribute(k, x); return e; };
+      const svg = el('svg', { width: W, height: H, role: 'img', 'aria-label': `From ${fmt(vs[0])} to ${fmt(vs.at(-1))}` });
+      svg.append(el('polyline', { points: xy.map((p) => p.join(',')).join(' '), fill: 'none', style: 'stroke:var(--s1)', 'stroke-width': 2 }),
+        el('circle', { cx: xy.at(-1)[0], cy: xy.at(-1)[1], r: 3, style: 'fill:var(--s1)' }));
+      const t = el('title', {}); t.textContent = points.map((p) => `${fmtDate(p.at)}: ${fmt(p.v)}`).join('\n'); svg.prepend(t);
+      return svg;
+    }
+
+    // Drag a card before or after another: the dashboard keeps that order.
+    function dragCard(el, name) {
+      const after = (e) => { const b = el.getBoundingClientRect(); return wideDash.matches ? e.clientX > b.left + b.width / 2 : e.clientY > b.top + b.height / 2; };
+      const unmark = () => el.classList.remove('drop-before', 'drop-after');
+      el.ondragstart = (e) => { e.dataTransfer.setData('text/x-view', name); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); };
+      el.ondragend = () => el.classList.remove('dragging');
+      el.ondragover = (e) => { if (!e.dataTransfer.types.includes('text/x-view')) return; e.preventDefault(); el.classList.toggle('drop-after', after(e)); el.classList.toggle('drop-before', !after(e)); };
+      el.ondragleave = unmark;
+      el.ondrop = (e) => {
+        e.preventDefault();
+        unmark();
+        const from = e.dataTransfer.getData('text/x-view');
+        if (from && from !== name) { store.set(viewsKey(), moveItem(views(), from, name, after(e), (v) => v.name)); renderDash(); }
+      };
+    }
+
+    function deleteView(name) {
+      results.delete(name);
+      dashOpen.delete(name);
+      if (name === editing) setEditing(null);
+      store.set(viewsKey(), views().filter((v) => v.name !== name));
+      renderDash();
+    }
+
+    // Editing: an opened view is edited – filters, chart, data table, name. "Update view" saves it in place,
+    // "Save as new" keeps the original. Clearing the filter or "Stop editing" leaves it untouched.
+    let editing = null; // name of the view being edited
+    function setEditing(name) {
+      editing = name;
+      $('editBar').hidden = !name;
+      $('editName').textContent = name ? `"${name}"` : '';
+      $('save').textContent = name ? 'Save view…' : 'Save view';
+      $('saveNew').hidden = !name;
+      $('saveOk').textContent = name ? 'Update' : 'Save';
+    }
+    function openView(v) {
+      const r = fromView(v);
+      ({ conds, measure, display, thenBy } = r);
+      maxDiv = r.max;
+      groupBy = r.groupBy ?? FLOOR;
+      Object.assign(gridView, { cols: r.table?.cols ?? null, sort: r.table?.sort ?? null, widths: { ...(r.table?.widths ?? {}) }, top: 0, left: 0 });
+      view = r.as;
+      $('asChart').ariaPressed = String(view === 'chart');
+      $('asTable').ariaPressed = String(view === 'table');
+      setEditing(v.name);
+      $('saveBox').hidden = true;
+      renderConds();
+      apply();
+    }
+    const currentView = (name) => toView(name, conds, groupBy, { measure, display, max: maxDiv, thenBy, as: view,
+      table: { cols: gridView.cols, sort: gridView.sort, widths: gridView.widths } });
+    $('save').onclick = () => {
+      $('saveBox').hidden = !$('saveBox').hidden;
+      $('saveName').value = editing ?? `${viewName(conds, show)} by ${lc(groupBy)}${thenBy ? ` and ${lc(thenBy)}` : ''}`;
+      if (!$('saveBox').hidden) $('saveName').select();
+    };
+    function saveView(asNew = false) {
+      const name = $('saveName').value.trim() || editing;
+      if (!name) return;
+      // Today's figures become the baseline. Updating a view with the same filter keeps its baseline and trend.
+      const v = currentView(name);
+      const old = !asNew && editing ? views().find((x) => x.name === editing) : null;
+      const snap = state?.groups ? snapshot({ ...state, field: groupBy }, { missingLabels: MISSING_LABELS }) : null;
+      const m = snap && (measure in snap.totals ? measure : 'count');
+      Object.assign(v, old && JSON.stringify(old.conds) === JSON.stringify(v.conds)
+        ? { base: old.base, last: snap ?? old.last, history: snap ? addPoint(old.history, snap.at, snap.totals[m]) : old.history }
+        : { base: snap, last: snap, history: snap ? addPoint([], snap.at, snap.totals[m]) : [] });
+      try { store.set(viewsKey(), putView(views(), v, { editing, asNew })); } catch (e) { return say(err(e)); }
+      results.delete(name);
+      if (editing) results.delete(editing);
+      $('saveBox').hidden = true;
+      say(`${editing && !asNew ? 'Updated' : 'Saved'} "${name}". It is on the dashboard when you clear the filter.`);
+      setEditing(name);
+    }
+    $('saveOk').onclick = () => saveView();
+    $('saveNew').onclick = () => saveView(true);
+    $('editSave').onclick = () => { $('saveName').value = editing; saveView(); };
+    $('editStop').onclick = () => { setEditing(null); say(''); };
+    $('saveName').onkeydown = (e) => { if (e.key === 'Enter') saveView(); if (e.key === 'Escape') $('saveBox').hidden = true; };
+
+    // ---------- run the filter ----------
+    // Every change to the conditions re-runs: count, show in StreamBIM, fetch quantities (up to AUTO_ROWS) and split.
+    let applyTimer;
+    function apply() { clearTimeout(applyTimer); applyTimer = setTimeout(run, 150); }
+    async function run() {
+      const my = ++seq;
+      if (!conds.length) return; // renderConds has cleared the view
+      say('Searching…');
+      try {
+        const r = await resolve(conds, (n) => my === seq && say(`Fetching ${nf(n)} objects…`));
+        if (my !== seq) return;
+        if (!r) { // only empty filters: nothing to show yet
+          state = null;
+          dataset = null;
+          renderConds();
+          $('kpis').replaceChildren();
+          $('chartCard').hidden = $('gridCard').hidden = true;
+          await api().resetObjectSearch();
+          return say('Tick one or more values.');
+        }
+        dataset = r.ds;
+        const { filter, total } = r;
+        state = { filter, total, objs: r.objs, active: null };
+        renderConds(); // new counts in the slicers
+        renderKpis(null);
+        $('chartCard').hidden = $('gridCard').hidden = true; // shown by render() when there is something to show
+        $('chartTitle').textContent = '';
+        $('groups').replaceChildren();
+        $('measure').hidden = true;
+        if (colored) { await api().colorCodeByProperty({}); colored = null; renderColor(); } // a new filter starts uncolored
+        await api().applyObjectSearch(filter);
+        await api().setSearchVisualizationMode(mode);
+        if (!total) return say('No objects match all filters. Untick a value or remove a filter.');
+        if (!state.objs && total <= AUTO_ROWS) {
+          say('Fetching quantities…');
+          const objs = await fetchObjs(filter, AUTO_ROWS);
+          if (my !== seq) return;
+          state.objs = objs;
+        }
+        // "(Blanks)" ticked: the table, chart and figures are right, but StreamBIM's search can't find empty values.
+        const approx = approxConds(conds);
+        say(approx.length ? `The 3D view can't show objects without ${approx.map((c) => labelOf(c.field)).join(' or ')}: StreamBIM can't search for empty values. The table, chart and figures include them.` : '');
+        await split();
+      } catch (e) {
+        if (my === seq) say(err(e));
+      }
+    }
+
+    // What the filter is about: "walls" for one IFC type, otherwise "objects".
+    function subject() {
+      const k = conds.filter((c) => c.field.key === '@kind' && c.values.length);
+      return k.length === 1 && k[0].op === '=' && k[0].values.length === 1 ? plural(k[0].values[0]) : 'Objects';
+    }
+    // KPI cards: the count first, then the totals of the quantities that exist.
+    function renderKpis(dims) {
+      const cols = MEASURES.filter((k) => dims?.[k]);
+      $('kpis').replaceChildren(
+        h('div', { className: 'kpi' }, h('span', { textContent: subject() }), h('b', { textContent: nf(state.total) })),
+        ...cols.map((k) => h('div', { className: 'kpi', title: `Source: ${dims[k].source || '–'}` },
+          h('span', { textContent: dims[k].label }), h('b', { textContent: `${n1(dims[k].total)} ${dims[k].unit}` }))));
+    }
+
+    async function clearView() {
+      ++seq;
+      state = null;
+      $('copyFallback').hidden = true;
+      $('saveBox').hidden = true;
+      if (colored) await api().colorCodeByProperty({});
+      await api().resetObjectSearch();
+      colored = null;
+      renderColor();
+      say('');
+    }
+
+    function setMode(m) {
+      mode = m;
+      $('fade').ariaPressed = String(m === 'FADED');
+      $('isolate').ariaPressed = String(m === 'HIDDEN');
+      if (state) api().setSearchVisualizationMode(m);
+    }
+    $('fade').onclick = () => setMode('FADED');
+    $('isolate').onclick = () => setMode('HIDDEN');
+    $('zoom').onclick = () => api().zoomToSearchResult();
+    $('clear').onclick = () => { conds = []; renderConds(); };
+
+    // ---------- picked object: filter on its values ----------
+    async function onPick({ guid }) {
+      let info;
+      try { info = await api().getObjectInfo(guid); } catch { return; }
+      const p = info.properties ?? {};
+      const typeName = info.groups?.find((g) => g.label === 'Type')?.content?.properties?.find((q) => q.key === 'Name')?.value;
+      const storey = info.groups?.find((g) => g.label === 'Location')?.content?.properties?.find((q) => q.key === 'Floor by position')?.value ?? p['@Building Storey']?.Name;
+      const quick = [
+        p['@kind'] && [FIELDS['@kind'], p['@kind'], `All ${plural(p['@kind']).toLowerCase()}`],
+        typeName && [FIELDS['Type Name'], typeName, `Type ${typeName}`],
+        storey && [FLOOR, storey, storey],
+      ].filter(Boolean);
+      const groups = (info.groups ?? []).filter((g) => !SKIP_GROUPS.has(g.label));
+      $('picked').hidden = false;
+      $('picked').replaceChildren(
+        h('div', { className: 'cond-h' }, h('span', { textContent: `Clicked: ${p.Name ?? guid}`, style: 'flex:1' }),
+          h('button', { className: 'x', textContent: '✕', ariaLabel: 'Close', onclick: () => ($('picked').hidden = true) })),
+        h('div', { className: 'chips', style: 'margin-top:4px' }, ...quick.map(([f, v, text]) =>
+          h('button', { className: 'pill', textContent: text, title: `Filter: ${f.label} = ${v}`, onclick: () => add(f, '=', v) }))),
+        h('details', {}, h('summary', { textContent: 'Filter on another value' }),
+          ...groups.map((g) => h('dl', {}, h('dt', { textContent: g.label, style: 'grid-column: 1 / -1; font-weight: 600; margin-top: 4px' }),
+            ...(g.content?.properties ?? []).filter((q) => q.value !== '').flatMap((q) => [
+              h('dt', { textContent: q.key }),
+              h('dd', {}, h('button', { className: 'link', textContent: q.value, title: 'Filter on this value', onclick: () => add(fieldOf(`${g.label}~${q.key}`), '=', q.value) })),
+            ])))),
+      );
+    }
+
+    // ---------- split ----------
+    // Group by and Then by: any property (picker), minus fields locked to one value. Then by also minus Group by.
+    const lockedKeys = () => new Set(conds.filter((c) => c.op === '=' && c.values.length === 1).map((c) => c.field.key));
+    function renderDims() {
+      groupBy = freeGroupBy(conds, groupBy);
+      if (thenBy && (thenBy.key === groupBy.key || lockedKeys().has(thenBy.key))) thenBy = null;
+      $('groupBtn').textContent = groupBy.label;
+      $('groupBtn').title = labelOf(groupBy);
+      $('thenBtn').textContent = thenBy?.label ?? 'None';
+      $('thenBtn').title = thenBy ? labelOf(thenBy) : 'Split once more: a matrix';
+      $('swap').hidden = !thenBy;
+    }
+    $('groupBtn').onclick = (e) => pickField({ anchor: e.currentTarget, current: groupBy,
+      fields: allFields().filter((f) => !lockedKeys().has(f.key)), onPick: setGroupBy });
+    $('thenBtn').onclick = (e) => pickField({ anchor: e.currentTarget, current: thenBy, none: 'None',
+      fields: allFields().filter((f) => f.key !== groupBy.key && !lockedKeys().has(f.key)),
+      onPick: (f) => { thenBy = f; renderDims(); if (state) render(); } });
+    $('swap').onclick = () => { [groupBy, thenBy] = [thenBy, groupBy]; matView.sort = null; if (state) split(); };
+    function setGroupBy(f) {
+      groupBy = f;
+      if (state) split();
+    }
+    $('measureSel').onchange = () => { measure = $('measureSel').value; render(); };
+    $('maxSel').onchange = () => { maxDiv = Number($('maxSel').value); render(); };
+
+    async function split() {
+      const my = ++seq;
+      renderDims();
+      let res;
+      try { res = await analyze(state.filter, groupBy, state.total, state.objs); } catch (e) { return my === seq && say('Could not split: ' + err(e)); }
+      if (my !== seq) return;
+      Object.assign(state, res, { active: null, field: groupBy });
+      render();
+      if (colored && colored !== groupBy.key) applyColor(); // keep the model in step with the table
+    }
+
+    function render() {
+      const { groups, rest, dims, active, total, capped } = state;
+      const m = measureOf(dims, measure);
+      const cols = MEASURES.filter((k) => dims?.[k]);
+      renderKpis(dims);
+      $('chartCard').hidden = view !== 'chart';
+      $('gridCard').hidden = view !== 'table';
+      if (view === 'table') renderGrid();
+      // With Then by: a matrix, shown as stacked bars or a table (donut and columns don't take two splits).
+      const kind = thenBy ? (display === 'table' ? 'table' : 'bars') : display;
+      $('chartTitle').textContent = `${subject()} by ${lc(groupBy)}${thenBy ? ` and ${lc(thenBy)}` : ''}`;
+      $('measureBox').hidden = !cols.length;
+      $('measureSel').replaceChildren(...['count', ...cols].map((k) => h('option', { value: k, textContent: k === 'count' ? 'Count' : `${dims[k].label} (${dims[k].unit})`, selected: k === m })));
+      // Max = divisions including Other. The donut has DONUT_SLOTS colors, so at most DONUT_SLOTS + 1 parts.
+      // In the matrix: rows for bars, columns for the table.
+      const maxes = kind === 'donut' ? [3, 4, 5, 6, DONUT_SLOTS + 1] : MAXES;
+      const maxNow = kind === 'donut' ? Math.min(maxDiv || DONUT_SLOTS + 1, DONUT_SLOTS + 1) : maxDiv;
+      $('maxBox').hidden = kind === 'table' && !thenBy;
+      $('maxSel').replaceChildren(...maxes.map((n) => h('option', { value: n, textContent: n || 'All', selected: n === maxNow })));
+      $('displays').replaceChildren(...DISPLAYS.filter(([k]) => !thenBy || k === 'bars' || k === 'table').map(([k, l, icon]) => {
+        const b = h('button', { className: 'ico', title: l, ariaLabel: l, ariaPressed: String(k === kind), onclick: () => { display = k; render(); } });
+        b.innerHTML = icon;
+        return b;
+      }));
+      $('groups').replaceChildren(...[
+        !thenBy ? chart({ field: groupBy, groups, dims, m, kind, max: maxDiv, rest, total: capped || total, active, onPick: showGroup })
+          : state.objs ? matrixChart({ field: groupBy, then: thenBy, groups, objs: state.objs, dims, m, kind, max: maxDiv, active, onPick: showGroup })
+          : h('p', { className: 'muted', textContent: 'The matrix is built from the objects: press Sum quantities below.' }),
+        active && h('div', { className: 'active' },
+          h('span', { textContent: `Showing ${show(groupBy, active.label)} (${nf(active.n)} pcs)` }),
+          h('button', { textContent: 'Add to filter', onclick: () => add(groupBy, '=', active.label) }),
+          h('button', { textContent: 'Show all', onclick: () => showGroup(active) })),
+        capped && h('p', { className: 'warn', textContent: `Only the first ${nf(capped)} of ${nf(total)} objects are included.` }),
+        m !== 'count' && dims[m].missing.length > 0 && h('p', { className: 'warn', textContent: `${nf(dims[m].missing.length)} objects have no ${dims[m].label.toLowerCase()}.` }),
+      ].filter(Boolean));
+      const n = Math.min(total, MAX_MEASURE);
+      $('measure').hidden = !!state.objs;
+      $('measure').textContent = `Sum quantities for ${nf(n)} objects (~${Math.max(1, Math.round(n / 1300))} s)`;
+    }
+
+    // ---------- data table (Excel-like) ----------
+    // The filtered objects, one row each. A column's filter list is the filter at the top for that property, so the
+    // table, the slicers, the chart and the 3D view always show the same objects. Sorting and widths are the table's.
+    let view = 'chart';
+    const gridView = { sort: null, widths: {}, cols: null, selected: null, top: 0, left: 0 };
+    function setView(v) {
+      view = v;
+      $('asChart').ariaPressed = String(v === 'chart');
+      $('asTable').ariaPressed = String(v === 'table');
+      if (state?.groups) render();
+    }
+    $('asChart').onclick = () => setView('chart');
+    $('asTable').onclick = () => setView('table');
+
+    const isFiltered = (f) => conds.some((c) => c.field.key === f.key && (c.values.length || c.op === 'hasValue'));
+    // Columns: chosen keys (fields, or '#area' etc. for quantities); default name, type, floor and the quantities there are.
+    function gridCols() {
+      const dims = state.dims;
+      const keys = gridView.cols ?? ['Name', '@kind', 'Type Name', FLOOR.key, ...MEASURES.filter((k) => dims?.[k]).map((k) => `#${k}`)];
+      return keys.map((key) => {
+        if (key.startsWith('#')) {
+          const m = key.slice(1), d = dims?.[m];
+          return d && { key, label: `${d.label} (${d.unit})`, num: true, m, get: (o) => d.byObject[o.guid] ?? null };
+        }
+        const f = fieldOf(key);
+        return { key, label: f.label, title: labelOf(f), field: f, filtered: isFiltered(f), get: (o) => valuesOf(o, f).join(', ') || null };
+      }).filter(Boolean);
+    }
+
+    function renderGrid() {
+      $('gridTitle').textContent = subject();
+      $('addCol').disabled = !state.objs;
+      if (!state.objs) return $('gridBox').replaceChildren(h('p', { className: 'muted', textContent: 'The table is built from the objects: press Sum quantities below.' }));
+      const cols = gridCols();
+      $('gridBox').replaceChildren(
+        dataGrid({ rows: state.objs, cols, view: gridView, fmt: n1, onHeader: colMenu, onRow: (o) => goTo(o.guid), onMove: moveCol }),
+        h('div', { className: 'g-foot' }, h('span', {}, h('b', { textContent: nf(state.objs.length) }), ' rows'),
+          ...cols.filter((c) => c.num).map((c) => h('span', {}, `Σ ${state.dims[c.m].label} `, h('b', { textContent: `${n1(state.dims[c.m].total)} ${state.dims[c.m].unit}` })))));
+    }
+    // A column, from the properties and quantities not shown yet. Added last; drag it to where you want it.
+    $('addCol').onclick = (e) => {
+      if (!state?.objs) return;
+      const shown = gridCols().map((c) => c.key);
+      const qty = MEASURES.filter((k) => state.dims?.[k]).map((k) => ({ key: `#${k}`, label: state.dims[k].label, sub: 'Quantities' }));
+      pickField({ anchor: e.currentTarget,
+        fields: [FIELDS['Name'], ...allFields(), ...qty].filter((f, i, all) => !shown.includes(f.key) && all.findIndex((g) => g.key === f.key) === i),
+        onPick: (f) => { gridView.cols = [...shown, f.key]; renderGrid(); } });
+    };
+    // Move a column before or after another (drag in the heading, or Move left/right in its menu).
+    function moveCol(from, to, after) {
+      const keys = gridCols().map((c) => c.key).filter((k) => k !== from);
+      keys.splice(keys.indexOf(to) + (after ? 1 : 0), 0, from);
+      gridView.cols = keys;
+      renderGrid();
+    }
+
+    // Column menu: sort, filter (Excel's value list), chart by the column, hide it.
+    function colMenu(c, anchor) {
+      const item = (text, onclick, selected = false) => h('button', { className: 'pop-item top', textContent: text, ariaSelected: String(selected), onclick: () => { p.close(); onclick(); } });
+      const sorted = (dir) => gridView.sort?.key === c.key && gridView.sort.dir === dir;
+      const sortTo = (dir) => { gridView.sort = dir && { key: c.key, dir }; gridView.top = 0; renderGrid(); };
+      const p = popover(anchor, h('div', { className: 'pop-body' },
+        item(c.num ? 'Sort smallest to largest' : 'Sort A to Z', () => sortTo('asc'), sorted('asc')),
+        item(c.num ? 'Sort largest to smallest' : 'Sort Z to A', () => sortTo('desc'), sorted('desc')),
+        gridView.sort?.key === c.key && item('Clear sort', () => sortTo(null)),
+        c.field && [h('div', { className: 'pop-sep' }), h('div', { className: 'pop-h', textContent: `Filter ${c.label}` }), valueFilter(c.field)],
+        h('div', { className: 'pop-sep' }),
+        c.field && item('Chart by this column', () => { view = 'chart'; setView('chart'); setGroupBy(c.field); }),
+        c.field && c.field.key !== groupBy.key && item('Chart by this column too (Then by)', () => { thenBy = c.field; renderDims(); setView('chart'); }),
+        c.num && item('Show this in the chart', () => { measure = c.m; setView('chart'); }),
+        h('div', { className: 'pop-sep' }),
+        (() => { const keys = gridCols().map((x) => x.key), i = keys.indexOf(c.key); return [
+          i > 0 && item('Move left', () => moveCol(c.key, keys[i - 1], false)),
+          i < keys.length - 1 && item('Move right', () => moveCol(c.key, keys[i + 1], true))]; })(),
+        item('Hide column', () => { gridView.cols = gridCols().map((x) => x.key).filter((k) => k !== c.key); renderGrid(); })),
+      { width: 280 });
+    }
+
+    // Excel's filter list: every value with its count among the objects that pass the *other* filters. A tick changes
+    // the filter at the top for this property (added when needed); "(Select all)" clears it.
+    function valueFilter(field) {
+      const q = h('input', { type: 'search', className: 'pop-q', placeholder: 'Search values…', ariaLabel: 'Search values', autocomplete: 'off' });
+      const box = h('div', { className: 'pop-vals' });
+      let c = conds.find((x) => x.field.key === field.key && x.op === '=');
+      const draw = () => {
+        const counts = valueCounts(field, c);
+        const fl = floorNames();
+        const all = Object.keys(counts).sort((a, b) => (a === BLANK) - (b === BLANK) || (field.key === FLOOR.key ? fl.indexOf(a) - fl.indexOf(b) : compareValues(a, b)));
+        const sel = c?.values.length ? c.values : null; // null = everything
+        const t = q.value.trim().toLowerCase();
+        const row = (text, checked, onchange, n) => h('label', { className: 'opt' },
+          h('input', { type: 'checkbox', checked, onchange }), h('span', { className: 'lbl', textContent: text, title: text }), h('span', { className: 'n', textContent: n ? nf(n) : '' }));
+        box.replaceChildren(...[
+          !t && row('(Select all)', !sel, () => { if (c) c.values = []; commit(); }),
+          ...all.filter((v) => !t || `${v} ${show(field, v)}`.toLowerCase().includes(t)).slice(0, 300)
+            .map((v) => row(show(field, v), !sel || sel.includes(v), () => toggleVal(v, all), counts[v])),
+        ].filter(Boolean));
+      };
+      const toggleVal = (v, all) => {
+        if (!c) { c = { field, op: '=', values: [], open: false }; conds = [...conds, c]; }
+        const cur = c.values.length ? c.values : all;
+        const next = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+        if (!next.length) return draw(); // as in Excel: at least one value
+        c.values = next.length === all.length ? [] : next;
+        commit();
+      };
+      const commit = () => { renderConds(); apply(); draw(); };
+      q.oninput = draw;
+      draw();
+      return [q, box];
+    }
+    function valueCounts(field, c) {
+      const { local } = splitConds(conds);
+      if (c && !local.includes(c)) return projectValues(field) ?? {}; // the scope itself: the project's values
+      const base = dataset?.objs ? filterLocal(dataset.objs, local.filter((x) => x !== c)) : state.objs;
+      const out = {};
+      for (const o of base) {
+        const vs = valuesOf(o, field);
+        // (Blanks) only where the widget filters the objects itself; StreamBIM can't search for empty values.
+        for (const v of vs.length ? vs : dataset?.objs ? [BLANK] : []) out[v] = (out[v] ?? 0) + 1;
+      }
+      return out;
+    }
+
+    async function showGroup(g) {
+      state.active = state.active === g ? null : g;
+      render();
+      await api().applyObjectSearch(state.active ? and(state.filter, g.cond) : state.filter);
+      await api().setSearchVisualizationMode(mode);
+    }
+
+    async function loadQuantities() {
+      if (state.objs) return;
+      const my = ++seq;
+      say('Fetching quantities…');
+      const objs = await fetchObjs(state.filter, MAX_MEASURE);
+      if (my !== seq) throw new Error('The filter changed.');
+      state.objs = objs;
+      say('');
+      await split();
+    }
+    $('measure').onclick = async () => {
+      $('measure').disabled = true;
+      try { await loadQuantities(); } catch (e) { say('Error: ' + err(e)); } finally { $('measure').disabled = false; }
+    };
+
+    // StreamBIM's own coloring by property: the objects in the current search get one color per value of the
+    // "Split by" property, and StreamBIM shows the legend (bottom left in the 3D view). Colors are StreamBIM's.
+    // Facts from StreamBIM's app code (see README):
+    // - colorCodeObjects with own colors per GUID only renders as the green search highlight, so it can't be used.
+    // - colorCodeByProperty needs a finished search (else StreamBIM adds a rule to the search) and calling it
+    //   again with the same property turns the coloring off. So: no new search here, and an explicit toggle.
+    // - colorCodeByProperty({}) removes the coloring and reloads the search; colorCodeObjects({}) does not remove it.
+    async function applyColor() {
+      const { psetName: pset, propKey: propertyKey } = groupBy.base;
+      await api().colorCodeByProperty({ pset, propertyKey });
+      colored = groupBy.key;
+      renderColor();
+      say(`Colored by ${labelOf(groupBy)}. The legend is at the bottom left of the 3D view.`);
+    }
+    async function removeColor() {
+      await api().colorCodeByProperty({}); // keeps the search
+      colored = null;
+      renderColor();
+      say('');
+    }
+    function renderColor() {
+      $('color').textContent = colored ? 'Remove colors' : 'Color in model';
+      $('color').ariaPressed = String(!!colored);
+    }
+    $('color').onclick = () => (colored ? removeColor() : state && applyColor()).catch((e) => say('Could not color: ' + err(e)));
+
+    // ---------- Excel ----------
+    // Summary: what was filtered and the table. Objects: one row per object with its quantities.
+    function summaryRows({ name, conds: cs, field, groups, dims, rest, total }) {
+      const cols = MEASURES.filter((k) => dims?.[k]);
+      const head = [field.label, 'Count', ...cols.map((k) => `${dims[k].label} (${dims[k].unit})`)];
+      const meta = [[name], ['Filter', viewName(cs, show)], ['Split by', labelOf(field)], ['Project', projectId], ['Exported', new Date().toLocaleString()], []];
+      const rows = sorted(groups, field, dims, 'count').map((g) => [show(field, g.label), g.n, ...cols.map((k) => round(dims[k].byGroup[g.label] ?? 0))]);
+      if (rest > 0) rows.push(['No value / other', rest]);
+      const sum = ['Total', total, ...cols.map((k) => round(dims[k].total))];
+      return { rows: [...meta, head, ...rows, sum], bold: [0, meta.length, meta.length + rows.length + 1] };
+    }
+    // Objects: as the data table shows them (its columns and sort), plus GUID and the chart's splits.
+    function objectRows(objs) {
+      const cols = gridCols();
+      for (const f of [groupBy, thenBy]) if (f && !cols.some((c) => c.key === f.key)) cols.push({ key: f.key, label: labelOf(f), get: (o) => valuesOf(o, f).join(', ') || null });
+      const by = cols.find((c) => c.key === gridView.sort?.key);
+      const rows = by ? sortBy(objs, by.get, gridView.sort.dir) : objs;
+      return { rows: [['GUID', ...cols.map((c) => c.title ?? c.label)],
+        ...rows.map((o) => [o.guid, ...cols.map((c) => { const v = c.get(o); return v == null ? '' : c.num ? round(v) : v; })])] };
+    }
+    // Matrix (Then by): every row and column, in the chosen measure, with totals.
+    function matrixRows({ objs, field, then, groups, dims, m }) {
+      const mat = matrixOf(objs, field, then, dims, m);
+      const rows = sorted(groups, field, dims, m).map((g) => g.label).filter((r) => mat.rowTotal[r]);
+      const head = [`${field.label} \\ ${then.label}`, ...mat.cols.map((c) => show(then, c)), 'Total'];
+      const title = [`${m === 'count' ? 'Count' : `${dims[m].label} (${dims[m].unit})`} by ${labelOf(field)} and ${labelOf(then)}`];
+      return { rows: [title, [], head,
+        ...rows.map((r) => [show(field, r), ...mat.cols.map((c) => (mat.cell[r][c] ? round(mat.cell[r][c]) : '')), round(mat.rowTotal[r])]),
+        ['Total', ...mat.cols.map((c) => round(mat.colTotal[c])), round(mat.total)]], bold: [0, 2, rows.length + 3] };
+    }
+    function download(bytes, name) {
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = h('a', { href: url, download: `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 120) || 'export'}.xlsx` });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60e3);
+      say(`Downloaded ${a.download}. If nothing was saved, use Copy table.`);
+    }
+
+    $('export').onclick = async () => {
+      if (!state?.groups) return;
+      $('export').disabled = true;
+      try {
+        if (!state.objs && state.total <= MAX_MEASURE) await loadQuantities(); // the export always has every object
+        const name = viewName(conds, show) || 'Export';
+        const sheets = [{ name: 'Summary', ...summaryRows({ name, conds, field: groupBy, ...state, total: state.capped || state.total }) }];
+        if (state.objs && thenBy) sheets.push({ name: 'Matrix', ...matrixRows({ objs: state.objs, field: groupBy, then: thenBy, groups: state.groups, dims: state.dims, m: measureOf(state.dims, measure) }) });
+        if (state.objs) sheets.push({ name: 'Objects', ...objectRows(state.objs) });
+        download(xlsx(sheets), name);
+      } catch (e) { say('Could not export: ' + err(e)); } finally { $('export').disabled = false; }
+    };
+
+    // Every view on the dashboard, one sheet each, as they are in the model now.
+    $('dashExport').onclick = async () => {
+      const list = views();
+      const sheets = [];
+      for (const [i, v] of list.entries()) {
+        say(`Preparing ${i + 1}/${list.length}: ${v.name}…`);
+        try {
+          const r = results.get(v.name) ?? await computeView(v);
+          results.set(v.name, r);
+          sheets.push({ name: v.name, ...summaryRows({ name: v.name, conds: r.conds, field: r.field, groups: r.groups, dims: r.dims, rest: r.rest, total: r.capped || r.total }) });
+          if (r.thenBy && r.objs && r.thenBy.key !== r.field.key) sheets.push({ name: `${v.name.slice(0, 22)} matrix`, ...matrixRows({ objs: r.objs, field: r.field, then: r.thenBy, groups: r.groups, dims: r.dims, m: r.m }) });
+        } catch (e) { sheets.push({ name: v.name, rows: [[v.name], ['Could not compute: ' + err(e)]] }); }
+      }
+      if (sheets.length) download(xlsx(sheets), `Dashboard ${projectId} ${new Date().toISOString().slice(0, 10)}`);
+    };
+
+    $('copy').onclick = async () => {
+      if (!state?.groups) return;
+      const dims = state.dims ?? { count: { label: 'Count', unit: 'pcs', total: state.total - state.rest, byGroup: Object.fromEntries(state.groups.map((g) => [g.label, g.n])) } };
+      const tsv = toTSV({ groups: sorted(state.groups, groupBy, state.dims, 'count').map((g) => g.label), dims }, labelOf(groupBy));
+      try {
+        await navigator.clipboard.writeText(tsv);
+        say('Copied – paste into Excel.');
+      } catch {
+        const t = $('copyFallback');
+        t.value = tsv;
+        t.hidden = false;
+        t.select();
+        say('Press Ctrl+C and paste into Excel.');
+      }
+    };
+
+    // ---------- start ----------
+    if (window.parent === window) {
+      say('Not embedded in StreamBIM. Open it from a StreamBIM project where the widget is enabled.');
+    } else {
+      StreamBIM.connectToParent(window.parent, { pickedObject: onPick })
+        .then(async () => {
+          window.sbConnected = true;
+          [buildingId, floors, projectId] = await Promise.all([api().getBuildingId(), api().getFloors().catch(() => []), api().getProjectId().catch(() => '')]);
+          floors = [...floors].sort((a, b) => a.height - b.height);
+          kindCounts = await api().valuesForObjectProperty('@kind').catch(() => ({}));
+          kinds = Object.keys(kindCounts);
+          say('');
+          renderConds();
+          $('q').focus();
+          buildIndex().catch((e) => showIndexStatus('Could not load values: ' + err(e)));
+        })
+        .catch((e) => say('Could not connect: ' + err(e)));
+    }
+  </script>
+</body>
+</html>

@@ -109,8 +109,38 @@ export function groupOptions(objs, maxDistinct = 60) {
   return [{ key: 'floor', label: 'Våning' }, { key: 'type', label: 'Typ' }, ...props];
 }
 
-const groupOf = (o, groupBy) =>
+export const groupOf = (o, groupBy) =>
   groupBy === 'floor' ? o.floor : groupBy === 'type' ? o.type : text(o.p, groupBy) ?? MISSING;
+
+// Matris som i Power BI: rader × kolumner av ett mått. value(o) = objektets värde i måttet (1 för antal).
+// Kolumnerna: våningar i getFloors-ordning, annars störst först; saknat värde sist.
+export function matrix(objs, rowBy, colBy, { value = () => 1, floorNames = [] } = {}) {
+  const cell = {}, rowTotal = {}, colTotal = {};
+  let total = 0;
+  for (const o of objs) {
+    const v = value(o);
+    if (!v) continue;
+    const r = groupOf(o, rowBy), c = groupOf(o, colBy);
+    (cell[r] ??= {})[c] = (cell[r][c] ?? 0) + v;
+    rowTotal[r] = (rowTotal[r] ?? 0) + v;
+    colTotal[c] = (colTotal[c] ?? 0) + v;
+    total += v;
+  }
+  const last = (c) => c === MISSING || c === UNKNOWN_FLOOR;
+  const floor = (c) => { const i = floorNames.indexOf(c); return i < 0 ? 1e9 : i; };
+  const cols = Object.keys(colTotal).sort((a, b) => last(a) - last(b)
+    || (colBy === 'floor' ? floor(a) - floor(b) : colTotal[b] - colTotal[a]) || a.localeCompare(b, 'sv', { numeric: true }));
+  return { cell, rowTotal, colTotal, cols, total };
+}
+
+// Högst n kolumner: de n − 1 första, resten ihopslagna till "Other" (n = 0: alla).
+export function foldCols(m, n, other = 'Other') {
+  if (!n || m.cols.length <= n) return m;
+  const keep = m.cols.slice(0, n - 1), rest = m.cols.slice(n - 1);
+  const sum = (o) => rest.reduce((s, c) => s + (o?.[c] ?? 0), 0);
+  const cell = Object.fromEntries(Object.entries(m.cell).map(([r, row]) => [r, { ...Object.fromEntries(keep.filter((c) => c in row).map((c) => [c, row[c]])), [other]: sum(row) }]));
+  return { ...m, cell, cols: [...keep, other], colTotal: { ...m.colTotal, [other]: sum(m.colTotal) }, other };
+}
 
 // Returnerar { groups, dims, guids } där dims.count alltid finns och area/length/volume bara om någon har värdet.
 export function summarize(objs, groupBy = 'floor', floorNames = []) {
