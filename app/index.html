@@ -228,6 +228,18 @@
       .drawer { position: fixed; z-index: 4; left: var(--rail); top: var(--top); bottom: 0; width: min(var(--drawer), calc(100vw - var(--rail))); box-shadow: 4px 0 16px rgba(0,0,0,.4); }
     }
 
+    /* Widgetläge: sidan körs som widget inne i StreamBIM. StreamBIM är 3D-vyn, så här visas bara ritningen med Kablar.
+       Ingen ikonlist och inget visningsläge; knappen Kablar ligger i toppfältet. */
+    body.widget { grid-template: var(--top) 1fr / 1fr; }
+    body.widget .views { grid-area: 2 / 1; }
+    body.widget .rail, body.widget .top .seg, body.widget .brand, body.widget .views > section:last-child { display: none; }
+    body.widget .top { gap: 8px; padding: 0 8px; }
+    body.widget .top select { max-width: 45vw; }
+    body.widget #kabelTool { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 700; white-space: nowrap; }
+    body.widget #kabelTool svg { width: 18px; height: 18px; }
+    body.widget #kabelTool[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    body.widget #status { display: block; min-width: 0; }
+
     /* Start: välj projekt */
     .start { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 10; }
     .start[hidden] { display: none; }
@@ -357,6 +369,10 @@
 
     const $ = (id) => document.getElementById(id);
     const say = (t) => ($('status').textContent = t);
+    // Inne i StreamBIM (widget): anslut till StreamBIM runt omkring i stället för att bädda in en egen StreamBIM.
+    // Då gäller användarens inloggning och 3D-vy, och ingen ny flik behövs.
+    const EMBED = window.parent !== window;
+    if (EMBED) { document.body.classList.add('widget'); $('floor').after($('kabelTool')); }
     const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
     const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== false)); return e; };
     const num = (n) => n.toLocaleString('sv-SE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -944,6 +960,7 @@
 
     // ---------- visningsläge ----------
     function setMode(mode) {
+      if (EMBED) mode = 'plan'; // StreamBIM runt omkring är 3D-vyn
       $('views').dataset.mode = mode;
       for (const b of document.querySelectorAll('.top .seg button')) b.ariaPressed = String(b.dataset.mode === mode);
       store.set('platsvy-mode', mode);
@@ -995,6 +1012,7 @@
     const callbacks = {
       beforeInit: () => {}, // StreamBIM anropar den vid start (TypeError i konsolen om den saknas)
       pickedObject: async (r) => {
+        if (EMBED) { picked = r?.guid && r.point ? worldOf(r.point) : null; return drawHere(); } // StreamBIM visar objektet själv
         // Inbäddad StreamBIM markerar inte klickade objekt själv. deHighlightAllObjects svarar aldrig
         // (StreamBIM löser inte sitt löfte) – får inte inväntas.
         sb.deHighlightAllObjects();
@@ -1022,6 +1040,26 @@
       },
     };
 
+    async function startWidget() {
+      // StreamBIM:s server (för REST-API:t) = sidan som bäddar in widgeten.
+      try { sbOrigin = new URL(location.ancestorOrigins?.[0] || document.referrer).origin; } catch { /* standard */ }
+      say('Ansluter till StreamBIM…');
+      await StreamBIM.connectToParent(window.parent, callbacks);
+      sb = StreamBIM.API;
+      sb.setShowExpandButton?.(true)?.catch?.(() => {}); // ritningen behöver plats: StreamBIM kan visa widgeten stor
+      $('floor').onchange = () => sb.gotoFloor($('floor').value);
+      await refreshFloors();
+      camera = await sb.getCameraState().catch(() => null);
+      floorFromCamera();
+      projectId = await sb.getProjectId();
+      user = await sb.getUserEmail().catch(() => null);
+      register.onChange(projectId, loadRegs);
+      loadRegs();
+      say(`Projekt ${projectId}`);
+      $('kabelTool').click(); // widgeten är Kablar: öppna listan direkt
+      await loadPlan();
+      loadUnderlag();
+    }
     async function start(link) {
       let url;
       try { url = viewerUrl(link); sbOrigin = new URL(url).origin; } catch (e) { $('start').hidden = false; return say(e.message); }
@@ -1073,7 +1111,8 @@
     new ResizeObserver(() => requestAnimationFrame(fit)).observe(planEl); // fönster, vridning, lådor
     setMode(store.get('platsvy-mode') ?? 'split');
     const link = new URLSearchParams(location.search).get('projekt') ?? store.get('platsvy-projekt') ?? store.get('sb-project');
-    if (link) start(link); else $('start').hidden = false;
+    if (EMBED) startWidget().catch((e) => say(`Kunde inte ansluta till StreamBIM: ${e.code || e.message}`));
+    else if (link) start(link); else $('start').hidden = false;
   </script>
 </body>
 </html>

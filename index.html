@@ -1,62 +1,1120 @@
 <!doctype html>
-<html lang="en">
+<html lang="sv">
 <head>
   <meta charset="utf-8">
+  <!-- Kopia av app/index.html för StreamBIM-widgeten på rotadressen. Ändra app/index.html och bygg om (stage_sb.py). -->
+  <base href="./app/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cables</title>
+  <title>Platsvy</title>
   <style>
-    :root { --fg: #f1f1f1; --muted: #9aa0a6; --line: rgba(255,255,255,.14); --card: rgba(255,255,255,.07); --accent: #f39200; --on-accent: #1f2226; --warn: #ffb224; }
-    :root[data-tema=ljus] { --card: #f1f2f4; }
+    /* Samma utseende som widgetarna (Filter) och StreamBIM: mörkgrått med orange accent. Ritningen är vitt papper. */
+    :root {
+      --bg: #1b1c1f; --surface: #232427; --surface-2: #2f3135; --pop: #383a3f; --ink: #f1f1f1; --muted: #9aa0a6;
+      --line: rgba(255,255,255,.12); --accent: #f39200; --accent-text: #ffb84d; --on-accent: #1f2226; --accent-soft: rgba(243,146,0,.16);
+      --ok: #22c55e; --ok-soft: rgba(34,197,94,.16); --here: #16a34a; --paper: #fff;
+      --rail: 60px; --top: 52px; --drawer: 360px;
+      color-scheme: dark;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 12px; font: 14px/1.45 system-ui, sans-serif; color: var(--fg); background: transparent; }
-    h1 { font-size: 15px; margin: 0 0 6px; }
-    p { margin: 0 0 10px; }
-    .muted { color: var(--muted); font-size: 12px; }
-    .card { background: var(--card); border-radius: 10px; padding: 12px; }
-    ul { margin: 0 0 12px; padding-left: 18px; }
-    a.primary { display: block; text-align: center; padding: 10px 12px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none; }
-    a.primary[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+    html, body { margin: 0; height: 100%; }
+    body { font: 14px/1.4 system-ui, sans-serif; color: var(--ink); background: var(--bg);
+      display: grid; grid-template: var(--top) 1fr / var(--rail) auto 1fr auto; overflow: hidden; }
+    button, select, input { font: inherit; color: inherit; }
+    .rail { grid-area: 2 / 1; } .drawer { grid-area: 2 / 2; } .views { grid-area: 2 / 3; } .props { grid-area: 2 / 4; }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    #status { margin-top: 10px; }
+
+    /* Toppfält: våning, visningsläge, status */
+    .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--line); min-width: 0; }
+    .brand { font-weight: 800; letter-spacing: -.01em; white-space: nowrap; }
+    .brand::first-letter { color: var(--accent); }
+    .top select { height: 34px; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; background: var(--surface-2); max-width: 40vw; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+    .seg button { border: 0; background: transparent; padding: 0 14px; height: 32px; cursor: pointer; color: var(--muted); }
+    .seg button + button { border-left: 1px solid var(--line); }
+    .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+    #status { color: var(--muted); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .signin { height: 34px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .signin[hidden] { display: none; }
+
+    /* Ikonlist och lådor med widgetar */
+    .rail { background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; }
+    .rail button { all: unset; box-sizing: border-box; cursor: pointer; width: 48px; padding: 7px 0 5px; border-radius: 8px; display: grid; justify-items: center; gap: 3px; font-size: 10px; color: var(--muted); }
+    .rail button:hover { background: var(--surface-2); color: var(--ink); }
+    .rail button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); }
+    .rail .sep { height: 1px; background: var(--line); margin: 4px 6px; }
+    .rail svg { width: 22px; height: 22px; }
+    .drawer { width: var(--drawer); background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+    .drawer[hidden] { display: none; }
+    .drawer header { display: flex; align-items: center; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); }
+    .drawer h2 { font-size: 14px; margin: 0; flex: 1; }
+    .close { all: unset; cursor: pointer; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
+    .close:hover { background: var(--surface-2); color: var(--ink); }
+    .drawer iframe { flex: 1; border: 0; width: 100%; background: var(--surface); }
+
+    /* Vyerna: ritning | 3D */
+    .views { position: relative; display: grid; grid-template-columns: 1fr 1fr; min-width: 0; min-height: 0; gap: 1px; background: var(--line); }
+    .views[data-mode="3d"] { grid-template-columns: 0 1fr; }
+    /* 3D-ramen får aldrig bredden 0: StreamBIM som startar i en ram utan storlek förblir svart. Den döljs i stället. */
+    .views[data-mode="plan"] { grid-template-columns: 1fr; }
+    .views[data-mode="plan"] > section:last-child { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+    .views > section { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--surface); }
+    #sb { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    .views > .plan { background: var(--paper); cursor: crosshair; touch-action: none; } /* vitt runt ritningen, som i StreamBIM */
+    .plan.pen { cursor: cell; }
+    #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+    #stage canvas { display: block; background: #fff; } /* vitt i vitt, som i StreamBIM: arket smälter ihop med bakgrunden */
+    #here { position: absolute; width: 0; height: 0; pointer-events: none; }
+    #here svg { position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; overflow: visible; }
+    .plan-msg[hidden], #here[hidden], #pin[hidden] { display: none; }
+    #pin { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.3); pointer-events: none; }
+    .plan-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #5d6570; pointer-events: none; }
+    .zoom { position: absolute; right: 10px; bottom: 10px; display: grid; gap: 4px; }
+
+    /* EL-ritningen som underlag: ligger i ritningens koordinater (CSS-matris), under kabellagret */
+    #stage canvas#el { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: none; }
+    #el[hidden] { display: none; }
+    #stage.show-el #pdf { visibility: hidden; }
+    #stage.show-both #el { opacity: .55; mix-blend-mode: multiply; }
+    #calpts { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+    #calpts circle { fill: none; stroke: #f39200; stroke-width: calc(var(--mw, 3) * 1.4px); r: calc(var(--mw, 3) * 5px); }
+    #calpts circle.sb { stroke: #16a34a; }
+    .underlag { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: end; max-width: calc(100% - 20px); }
+    .underlag .seg { background: var(--surface); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+    .underlag .seg[hidden] { display: none; }
+    .ubtn { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); cursor: pointer; font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+    .ubtn:hover { border-color: var(--muted); }
+    .umenu { position: absolute; right: 0; top: 40px; display: grid; min-width: 220px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.45); padding: 4px; z-index: 2; }
+    .umenu[hidden] { display: none; }
+    .umenu button { all: unset; cursor: pointer; padding: 9px 10px; border-radius: 6px; }
+    .umenu button:hover { background: var(--surface-2); }
+    .umenu small { color: var(--muted); padding: 6px 10px 2px; font-size: 11px; overflow-wrap: anywhere; }
+    .calbar { position: absolute; right: 10px; top: 56px; width: min(360px, calc(100% - 20px)); display: grid; gap: 8px; padding: 10px 12px; background: rgba(35,36,39,.97); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.45); font-size: 13px; cursor: auto; }
+    .calbar[hidden] { display: none; }
+    .calbar b { color: var(--accent-text); }
+    .calbar .kv-actions button { height: 38px; }
+    .zoom button { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; font-size: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+    .zoom button:hover { background: var(--surface-2); }
+    .hint { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 70px); font-size: 12px; color: var(--ink); background: rgba(35,36,39,.88); padding: 4px 10px; border-radius: 6px; pointer-events: none; }
+
+    /* Det markerade: brett, halvgenomskinligt och multiplicerat med ritningen, som en överstrykningspenna */
+    #ink { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; mix-blend-mode: multiply; }
+    #ink polyline { fill: none; stroke-linecap: butt; stroke-linejoin: round; opacity: .55; }
+    #ink circle { opacity: .6; }
+
+    /* Kabelvyn: lagret i ritningen (bredder följer zoomen via --mw, som sätts i applyView) */
+    #cables { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+    #cables line { stroke-linecap: round; }
+    #cables .kv-cable { stroke-width: calc(var(--mw, 3) * 1px); opacity: .85; }
+    #cables .kv-route { stroke-width: calc(var(--mw, 3) * 2px); opacity: .9; }
+    #cables .kv-sel { stroke-width: calc(var(--mw, 3) * 3.4px); opacity: 1; }
+    #cables .kv-dim { opacity: .35; }
+    #cables .kv-dev { r: calc(var(--mw, 3) * 2.8px); fill: #fff; stroke-width: calc(var(--mw, 3) * 1px); }
+    #cables .kv-label { font: 700 calc(var(--mw, 3) * 5px) system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: calc(var(--mw, 3) * 1.6px); }
+    #cables .kv-num { font: 800 calc(var(--mw, 3) * 5.5px) system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: calc(var(--mw, 3) * 2px); text-anchor: middle; dominant-baseline: middle; }
+    #cables .kv-num-sel { font-size: calc(var(--mw, 3) * 8px); }
+    #cables .kv-tray { stroke-width: calc(var(--mw, 3) * 8px); stroke-linecap: butt; opacity: .3; }
+    #cables .kv-tray.kv-tray-fill { stroke-width: calc(var(--mw, 3) * 6px); opacity: .8; }
+    #cables .kv-tray.kv-tray-sel { stroke-width: calc(var(--mw, 3) * 10px); opacity: .9; }
+    #cables .kv-tray.kv-dim { opacity: .15; }
+    #cables .kv-exit { r: calc(var(--mw, 3) * 3.5px); fill: #fff; stroke-width: calc(var(--mw, 3) * 1.6px); }
+
+    /* Kabelvyn: panelen (som StreamBIM:s widgetpanel) */
+    .kabelpanel { position: absolute; left: 10px; top: 10px; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 20px); overflow: auto; background: rgba(35,36,39,.97); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.45); padding: 10px 12px 12px; font-size: 13px; display: grid; gap: 10px; align-content: start; touch-action: pan-y; overscroll-behavior: contain; cursor: auto; }
+    .kabelpanel[hidden] { display: none; }
+    .kv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .kv-head b { font-size: 15px; }
+    .kv-x, .kv-back { height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); cursor: pointer; font-weight: 600; }
+    .kv-x:hover, .kv-back:hover { border-color: var(--muted); }
+    .kv-x { width: 36px; padding: 0; color: var(--muted); }
+    .kv-x.on { color: var(--accent-text); border-color: var(--accent); }
+    .kv-tools { display: flex; gap: 6px; margin-left: auto; }
+    .kv-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; font-size: 12px; color: var(--muted); margin-top: -4px; }
+    .kv-crumbs button { all: unset; cursor: pointer; color: var(--accent-text); padding: 2px 2px; border-radius: 4px; }
+    .kv-crumbs button:hover { text-decoration: underline; }
+    .kv-crumbs button:focus-visible { outline: 2px solid var(--accent); }
+    .kv-crumbs b { color: var(--ink); font-weight: 700; }
+    .kv-help { margin: 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface-2); display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; font-size: 12px; }
+    .kv-help dt { font-weight: 700; color: var(--accent-text); }
+    .kv-help dd { margin: 0; }
+    .kv-title { display: grid; gap: 2px; }
+    .kv-title small { color: var(--accent-text); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    .kv-title b { font-size: 20px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .kv-badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); }
+    .kv-resume { display: grid; text-align: left; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--surface-2); cursor: pointer; }
+    .kv-resume small { color: var(--muted); }
+    .kv-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
+    .kv-tabs button { display: grid; text-align: left; gap: 1px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); cursor: pointer; }
+    .kv-tabs button small { color: var(--muted); font-size: 11px; }
+    .kv-tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    .kv-tabs button[aria-pressed="true"] small { color: rgba(31,34,38,.75); }
+    .kv-search { height: 38px; border: 1px solid transparent; border-radius: 8px; padding: 0 10px; background: var(--pop); }
+    .kv-search:focus { border-color: var(--accent); outline: none; }
+    .kv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+    .kv-list li { display: grid; grid-template-columns: 12px 1fr auto; gap: 3px 8px; align-items: center; padding: 9px 6px; border-radius: 6px; cursor: pointer; border-bottom: 1px solid var(--line); }
+    .kv-list li:hover { background: var(--surface-2); }
+    .kv-list .kv-sw, .kv-list .kv-dot { grid-row: 1; grid-column: 1; }
+    .kv-list .kv-name { grid-row: 1; grid-column: 2; }
+    .kv-list .kv-pct { grid-row: 1; grid-column: 3; white-space: nowrap; }
+    .kv-list .kv-txt { grid-row: 2; grid-column: 2 / 4; color: var(--muted); font-size: 12px; }
+    .kv-list .kv-bar { grid-row: 3; grid-column: 2 / 4; }
+    .kv-list li.done .kv-name { color: var(--ok); }
+    .kv-sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; }
+    .kv-name { font-weight: 700; }
+    .kv-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .kv-pct.done { color: var(--ok); }
+    .kv-pct.big { font-size: 20px; color: var(--accent-text); }
+    .kv-bar { display: block; height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
+    .kv-bar span { display: block; height: 100%; }
+    .kv-sub { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+    .kv-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    button.kv-card { text-align: left; cursor: pointer; color: inherit; font: inherit; }
+    button.kv-card:hover { border-color: var(--muted); }
+    .kv-card .kv-open { color: var(--accent-text); font-size: 11px; font-weight: 700; }
+    .kv-subrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .kv-mini { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); cursor: pointer; font-weight: 700; font-size: 12px; white-space: nowrap; }
+    .kv-mini:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
+    .kv-mini:disabled { opacity: .45; cursor: default; }
+    .kv-card { display: grid; gap: 4px; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; }
+    .kv-card small { color: var(--muted); font-size: 11px; }
+    .kv-big { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .kv-focus { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; gap: 4px 10px; }
+    .kv-focus .kv-bar { grid-column: 1 / 4; height: 10px; border-radius: 5px; }
+    .kv-actions { display: flex; gap: 8px; }
+    .kv-actions button { height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); cursor: pointer; font-weight: 700; }
+    .kv-actions button:hover:not(:disabled) { border-color: var(--muted); }
+    .kv-actions .kv-primary { flex: 1; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    .kv-actions button:disabled { opacity: .45; cursor: default; }
+    .kv-hint, .kv-muted { margin: 0; color: var(--muted); font-size: 12px; }
+    .kv-note { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); border-left: 4px solid var(--muted); color: var(--ink); font-size: 12px; }
+    .kv-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--muted); }
+    .kv-dot.on { background: var(--ok); border-color: var(--ok); }
+    .kv-dot.half { background: linear-gradient(90deg, var(--ok) 50%, transparent 50%); border-color: var(--ok); }
+    .kv-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .kv-step { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); cursor: pointer; font-weight: 600; text-align: left; }
+    .kv-step.on { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+    .kv-cab { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
+    .kv-cab-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .kv-cab-head b { font-size: 16px; }
+    .kv-cab-head span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .kv-cabs li.sel { background: var(--accent-soft); }
+    .kv-cabs li.kv-devrow { padding: 6px 6px 6px 26px; border-bottom: 0; }
+    .kv-cabs li.kv-devrow .kv-name { font-weight: 500; }
+    .kv-cabs li.kv-devrow.under { border-left: 2px solid var(--line); margin-left: 11px; padding-left: 13px; }
+    .kv-cabs li.kv-cabrow { margin-top: 4px; border-top: 1px solid var(--line); border-bottom: 0; }
+    .kv-cabs li.kv-listhead { display: block; cursor: default; padding: 12px 6px 4px; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; border-bottom: 0; }
+    .kv-cabs li.kv-listhead:hover { background: none; }
+    .kv-place { color: var(--muted); font-weight: 500; font-size: 12px; }
+    .kv-cabs li.kv-cabrow .kv-txt { grid-column: 2; }
+    .kv-chev { grid-row: 2; grid-column: 3; justify-self: end; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+    .kv-chev:hover, .kv-chev.open { color: var(--ink); border-color: var(--muted); }
+    .kv-listtools { display: flex; gap: 6px; flex-wrap: wrap; }
+    .kv-cl { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .kv-cl small { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+    .kv-cl-items { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+    .kv-cl-item.on { color: var(--ok); font-weight: 600; }
+    @media (max-width: 760px) { .kabelpanel { max-height: 48%; } }
+
+    /* Egenskaper för valt objekt: över 3D-vyns högerkant, så att ritning och modell behåller sin bredd */
+    .props { position: fixed; z-index: 4; right: 0; top: var(--top); bottom: 0; width: min(340px, 85vw); background: var(--surface); border-left: 1px solid var(--line); box-shadow: -4px 0 16px rgba(0,0,0,.4); display: flex; flex-direction: column; min-height: 0; }
+    .props[hidden] { display: none; }
+    .props header { display: flex; align-items: start; gap: 8px; padding: 10px 8px 10px 12px; border-bottom: 1px solid var(--line); }
+    .props h2 { font-size: 15px; margin: 0; overflow-wrap: anywhere; }
+    .props .kind { color: var(--muted); font-size: 12px; }
+    .props .body { overflow: auto; padding: 4px 12px 16px; }
+    .props details { border-bottom: 1px solid var(--line); padding: 6px 0; }
+    .props summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+    .props dl { display: grid; grid-template-columns: minmax(40%, auto) 1fr; gap: 2px 10px; margin: 6px 0 0; font-size: 12px; }
+    .props dt { color: var(--muted); overflow-wrap: anywhere; }
+    .props dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    @media (max-width: 1100px) {
+      .drawer { position: fixed; z-index: 4; left: var(--rail); top: var(--top); bottom: 0; width: min(var(--drawer), calc(100vw - var(--rail))); box-shadow: 4px 0 16px rgba(0,0,0,.4); }
+    }
+
+    /* Widgetläge: sidan körs som widget inne i StreamBIM. StreamBIM är 3D-vyn, så här visas bara ritningen med Kablar.
+       Ingen ikonlist och inget visningsläge; knappen Kablar ligger i toppfältet. */
+    body.widget { grid-template: var(--top) 1fr / 1fr; }
+    body.widget .views { grid-area: 2 / 1; }
+    body.widget .rail, body.widget .top .seg, body.widget .brand, body.widget .views > section:last-child { display: none; }
+    body.widget .top { gap: 8px; padding: 0 8px; }
+    body.widget .top select { max-width: 45vw; }
+    body.widget #kabelTool { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 700; white-space: nowrap; }
+    body.widget #kabelTool svg { width: 18px; height: 18px; }
+    body.widget #kabelTool[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    body.widget #status { display: block; min-width: 0; }
+
+    /* Start: välj projekt */
+    .start { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 10; }
+    .start[hidden] { display: none; }
+    .start form { background: var(--surface); padding: 24px; border-radius: 10px; border: 1px solid var(--line); display: grid; gap: 10px; width: min(520px, calc(100vw - 32px)); }
+    .start h1 { margin: 0; font-size: 20px; }
+    .start p { margin: 0; color: var(--muted); }
+    .start input { height: 38px; border: 1px solid var(--line); border-radius: 6px; padding: 0 10px; background: var(--pop); }
+    .start button { height: 38px; border: 0; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 700; cursor: pointer; }
+
+    /* Mobil: ritning överst, 3D under (som i fält-appar), lådor över vyn */
+    @media (max-width: 760px) {
+      body { grid-template: var(--top) 1fr var(--rail) / 1fr; }
+      .top { gap: 8px; } .brand, #status, .hint { display: none; }
+      .rail { grid-area: 3 / 1; flex-direction: row; justify-content: center; border-right: 0; border-top: 1px solid var(--line); padding: 4px; }
+      .rail .sep { width: 1px; height: auto; margin: 6px 4px; }
+      .views { grid-area: 2 / 1; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      .views[data-mode="3d"] { grid-template-columns: 1fr; grid-template-rows: 0 1fr; }
+      .views[data-mode="plan"] { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+      .drawer, .props { position: fixed; z-index: 5; left: 0; right: 0; bottom: var(--rail); top: var(--top); width: auto; border: 0; }
+    }
   </style>
-  <script src="./widgets/shared/tema.js"></script>
 </head>
 <body>
-  <div class="card">
-    <h1>Cables</h1>
-    <p>The electrician's work list per central and circuit: pull cable, mount devices, connect and check, marked on the floor plan.</p>
-    <ul class="muted">
-      <li>Opens in Platsvy (a new tab), next to the 3D model.</li>
-      <li>Sign in to StreamBIM once inside Platsvy the first time.</li>
-      <li>Ticks this project's StreamBIM checklist when a circuit is done.</li>
-    </ul>
-    <a class="primary" id="open" href="#" target="_blank" rel="noopener" aria-disabled="true">Open Cables</a>
-    <p class="muted" id="status" role="status">Connecting to StreamBIM…</p>
+  <header class="top">
+    <span class="brand">Platsvy</span>
+    <select id="floor" aria-label="Våning"></select>
+    <div class="seg" role="group" aria-label="Visning">
+      <button data-mode="plan">Ritning</button><button data-mode="split">Delad</button><button data-mode="3d">3D</button>
+    </div>
+    <span id="status" role="status" aria-live="polite"></span>
+    <button id="signin" class="signin" hidden>Logga in</button>
+  </header>
+
+  <nav class="rail" aria-label="Verktyg">
+    <button id="kabelTool" title="Kablar per central och grupp: dra, montera, koppla in, kontrollera" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h5v5H3zM8 7.5h3c4 0 3 9 7 9h3M17 14v5"/></svg>Kablar
+    </button>
+    <span class="sep" aria-hidden="true"></span>
+    <button data-panel="arbete" title="Allt registrerat arbete, med Excel-export" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>Mängd
+    </button>
+    <button data-panel="filter" title="Filtrera och räkna" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>Filter
+    </button>
+    <button data-panel="rum" title="Allt i ett rum" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20V4h16v16zM4 13h7v7M14 4v6"/></svg>Rum
+    </button>
+  </nav>
+
+  <aside class="drawer" id="drawer" hidden>
+    <header><h2 id="drawerTitle"></h2><button class="close" id="drawerClose" aria-label="Stäng panelen">✕</button></header>
+  </aside>
+
+  <main class="views" id="views" data-mode="split">
+    <section class="plan" id="plan" aria-label="Ritning">
+      <div id="stage"><canvas id="pdf"></canvas><canvas id="el" hidden></canvas><svg id="cables" aria-hidden="true"></svg><svg id="ink" aria-hidden="true"></svg><svg id="calpts" aria-hidden="true"></svg><div id="pin" hidden></div><div id="here" hidden>
+        <svg viewBox="-40 -40 80 80" aria-hidden="true">
+          <path id="cone" d="M0 0 L34 -16 A38 38 0 0 1 34 16 Z" fill="var(--here)" fill-opacity=".25"/>
+          <circle r="7" fill="var(--here)" stroke="#fff" stroke-width="2.5"/>
+        </svg>
+      </div></div>
+      <div class="plan-msg" id="planMsg">Laddar ritning…</div>
+      <div class="hint" id="hint"></div>
+      <section class="kabelpanel" id="kabelpanel" hidden aria-label="Kablar"></section>
+      <div class="underlag" id="underlag">
+        <div class="seg" id="underSeg" role="group" aria-label="Underlag" hidden>
+          <button data-show="sb" title="StreamBIM:s planritning">StreamBIM</button><button data-show="el" title="EL-ritningen (PDF)">EL</button><button data-show="both" title="EL-ritningen genomskinlig över StreamBIM:s">Båda</button>
+        </div>
+        <button class="ubtn" id="underMenuBtn" aria-haspopup="true" aria-expanded="false">EL-ritning</button>
+        <div class="umenu" id="underMenu" hidden>
+          <small id="underName"></small>
+          <button id="underLoad">Lägg in EL-ritning (PDF)…</button>
+          <button id="underCal" hidden>Kalibrera mot modellen</button>
+          <button id="underRemove" hidden>Ta bort EL-ritningen</button>
+        </div>
+        <input type="file" id="underFile" accept="application/pdf,.pdf" hidden>
+      </div>
+      <div class="calbar" id="calbar" hidden role="status" aria-live="polite">
+        <span id="calText"></span>
+        <div class="kv-actions"><button id="calSave" class="kv-primary" hidden>Spara</button><button id="calRedo" hidden>Gör om</button><button id="calCancel">Avbryt</button></div>
+      </div>
+      <div class="zoom"><button id="zoomIn" aria-label="Zooma in">+</button><button id="zoomOut" aria-label="Zooma ut">−</button><button id="zoomFit" aria-label="Visa hela ritningen">⤢</button></div>
+    </section>
+    <section aria-label="3D-modell"><iframe id="sb" title="StreamBIM 3D"></iframe></section>
+  </main>
+
+  <aside class="props" id="props" hidden aria-label="Egenskaper">
+    <header><div style="flex:1"><h2 id="propsTitle"></h2><div class="kind" id="propsKind"></div></div><button class="close" id="propsClose" aria-label="Stäng egenskaperna">✕</button></header>
+    <div class="body" id="propsBody"></div>
+  </aside>
+
+  <div class="start" id="start" hidden>
+    <form id="startForm">
+      <h1>Platsvy</h1>
+      <p>Klistra in länken till StreamBIM-projektet. Du loggar in i StreamBIM som vanligt när modellen öppnas.</p>
+      <input id="project" placeholder="https://app.streambim.com/webapp/default/#/viewer?projectId=…" autocomplete="off" aria-label="StreamBIM-länk eller projekt-ID" required>
+      <button>Öppna</button>
+    </form>
   </div>
 
-  <script src="./widgets/vendor/streambim-widget-api.min.js"></script>
-  <script>
-    // Kablar behöver en bred ritning bredvid 3D-vyn, så själva verktyget ligger i Platsvy (app/). Den här widgeten
-    // är ingången från StreamBIM: den läser projektets id och öppnar Platsvy för samma projekt i en ny flik.
-    // Det här är rotens kopia av widgets/kablar/index.html (StreamBIM:s widget pekar på roten): Platsvy ligger i ./app/.
-    // ponytail: Platsvy öppnar StreamBIM på app.streambim.com; projekt i andra regioner behöver hela projektlänken (?projekt=<länk>).
-    const link = document.getElementById('open'), say = (t) => (document.getElementById('status').textContent = t);
-    const open = (projectId) => {
-      link.href = new URL(`./app/?projekt=${encodeURIComponent(projectId)}`, location.href).href;
-      link.ariaDisabled = 'false';
-      say(`Project ${projectId}`);
-    };
-    if (window.parent === window) {
-      // Öppnad direkt (inte i StreamBIM): låt användaren skriva in projektet i Platsvy.
-      link.href = new URL('./app/', location.href).href;
-      link.ariaDisabled = 'false';
-      say('Not embedded in StreamBIM: Platsvy will ask for the project link.');
-    } else {
-      StreamBIM.connectToParent(window.parent, {})
-        .then(() => StreamBIM.API.getProjectId())
-        .then(open)
-        .catch((e) => say(`Could not connect: ${e.code || e.message}`));
+  <script src="../widgets/vendor/streambim-widget-api.min.js"></script>
+  <script type="module">
+    import * as pdfjs from './vendor/pdfjs/pdf.min.mjs';
+    import { affine, lengthOf, simplify, similarity, applyAffine } from './geometri.js';
+    import { linesOf, LINEAR } from './linjer.js';
+    import { modelLength } from './framsteg.js';
+    import { createKabelvy } from './kabelvy.js';
+    import * as register from '../widgets/shared/register.js';
+    import { needsSignIn, signIn, signedInAs, getToken } from '../widgets/shared/entra.js';
+    import { searchRows } from '../widgets/shared/streambim.js';
+    import { prepareRows } from '../widgets/shared/quantities.js';
+    pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.mjs';
+
+    // Metoderna i StreamBIM:s widget-API. Widgetens anrop skickas vidare till StreamBIM (som i dev/streambim/).
+    const API_METHODS = ['applyObjectSearch', 'applyViewpoint', 'colorCodeByProperty', 'colorCodeObjects', 'colorCodeObjectsWithLegends',
+      'colorCodeSpaces', 'colorCodeSpacesWithLegends', 'createObject', 'deHighlightAllObjects', 'deHighlightObject', 'findObjects',
+      'getAnnotatedFloorplan', 'getBuildingId', 'getCameraState', 'getFloors', 'getLayers', 'getMapImage', 'getObjectInfo',
+      'getObjectInfoForSearch', 'getProjectId', 'getSpaces', 'getUserEmail', 'getViewportState', 'goHome', 'gotoFloor', 'gotoObject',
+      'gotoSpace', 'hideGrids', 'hideObject', 'highlightObject', 'highlightSystem', 'makeApiRequest', 'quickSearch', 'resetObjectSearch',
+      'setCameraPosition', 'setCameraState', 'setExpanded', 'setLayers', 'setNavigationMode', 'setSearchVisualizationMode',
+      'setShowExpandButton', 'setSkyColor', 'setStyles', 'setViewportState', 'showAllObjects', 'showGrids', 'showObject',
+      'takeScreenshot', 'toggleShowAllFloors', 'valuesForObjectProperty', 'zoomToSearchResult'];
+    const PANELS = { arbete: 'Mängdlista', filter: 'Filter och mängd', rum: 'Rummet' };
+    const DEFAULT_HOST = 'https://app.streambim.com/webapp/default/';
+    const PDF_WIDTH = 2400; // px som ritningen renderas i; zoom sker med CSS
+    const HINT = 'Klicka i ritningen för att gå dit · dra för att panorera · hjul eller nyp för zoom';
+
+    const $ = (id) => document.getElementById(id);
+    const say = (t) => ($('status').textContent = t);
+    // Inne i StreamBIM (widget): anslut till StreamBIM runt omkring i stället för att bädda in en egen StreamBIM.
+    // Då gäller användarens inloggning och 3D-vy, och ingen ny flik behövs.
+    const EMBED = window.parent !== window;
+    if (EMBED) { document.body.classList.add('widget'); $('floor').after($('kabelTool')); }
+    const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+    const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== false)); return e; };
+    const num = (n) => n.toLocaleString('sv-SE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    $('hint').textContent = HINT;
+
+    let sb = null;        // API mot StreamBIM (StreamBIM.API skrivs över av varje anslutning)
+    let widget = null;    // API mot widgeten i lådan
+    let panel = null;
+    let camera = null;    // senaste kameraläge { position: [x, -höjd, y], quaternion }
+    let plan = null;      // { fileId, toPlan, toWorld, w, h }
+    let projectId = null, user = null, regs = [], buildingId = null;
+    let floors = [], floorKnown = false, planFailed = false;
+    let kabel = null;     // kabelvyn (app/kabelvy.js)
+    let kabelPen = null;  // kabelvyns penna när en grupp är vald: { color, onStroke, filter }
+    const shown3d = { key: 'null', run: Promise.resolve() }; // senaste sökningen i 3D från kabelvyn
+    let sbOrigin = 'https://app.streambim.com'; // StreamBIM-servern (för REST-API:t)
+    const view = { zoom: 1, x: 0, y: 0 }; // panorering/zoom av ritningen
+    const floorName = () => $('floor').selectedOptions[0]?.textContent ?? '';
+    const floorRegs = () => regs.filter((r) => r.floorId === $('floor').value);
+
+    // ---------- projekt ----------
+    function viewerUrl(input) {
+      input = input.trim();
+      let host = DEFAULT_HOST, query = new URLSearchParams();
+      if (/^https:\/\//.test(input)) {
+        const u = new URL(input);
+        host = u.origin + u.pathname;
+        query = new URLSearchParams(u.hash.split('?')[1] ?? '');
+      } else if (/^\d+$/.test(input)) query.set('projectId', input);
+      else throw new Error('Ange en https-länk till StreamBIM eller ett projekt-ID.');
+      if (!query.get('projectId')) throw new Error('Hittar inget projectId i länken.');
+      query.set('embedded', 'true');
+      return `${host}#/viewer?${query}`;
     }
+
+    // ---------- koordinater: värld (x, y, höjd) ↔ ritning (0–1 från vänster/överkant) ----------
+    // StreamBIM:s kamera har [x, -höjd, y]. getAnnotatedFloorplan tar [x, y, höjd] och ger markörens läge på
+    // våningens ritning (markerY räknas nedifrån). Sambandet är linjärt, så tre punkter räcker för båda riktningarna.
+    const worldOf = (p) => [p[0], p[2], -p[1]];
+    async function markerAt(x, y, z) {
+      const u = new URL(await sb.getAnnotatedFloorplan([x, y, z]));
+      return { url: u, fileId: u.searchParams.get('fileId'), u: +u.searchParams.get('markerX'), v: 1 - +u.searchParams.get('markerY') };
+    }
+    async function calibrate(x, y, z) {
+      const [m0, mx, my] = await Promise.all([markerAt(x, y, z), markerAt(x + 10, y, z), markerAt(x, y + 10, z)]);
+      return { m0, ...affine(x, y, m0, mx, my) };
+    }
+
+    // Ritningen för våningen kameran står på. Laddas om när våningen (fileId) byts.
+    let planSeq = 0, loadingFile = null;
+    async function loadPlan() {
+      if (!camera) return;
+      const [x, y, z] = worldOf(camera.position);
+      let my, cal;
+      try {
+        cal = await calibrate(x, y, z);
+        if (plan?.fileId === cal.m0.fileId) { plan = { ...plan, ...cal }; return drawHere(); }
+        if (loadingFile === cal.m0.fileId) return; // samma ritning laddas redan
+        loadingFile = cal.m0.fileId;
+        my = ++planSeq;
+        $('planMsg').hidden = false;
+        $('planMsg').textContent = 'Laddar ritning…';
+        const url = cal.m0.url;
+        url.searchParams.set('markerX', '-5'); // markören ritar vi själva
+        url.searchParams.set('markerY', '-5');
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`ritningen svarade ${res.status}`);
+        const pdf = await pdfjs.getDocument({ data: await res.arrayBuffer() }).promise;
+        const page = await pdf.getPage(1);
+        const vp0 = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: PDF_WIDTH / vp0.width });
+        const canvas = h('canvas', { id: 'pdf', width: vp.width, height: vp.height });
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+        if (my !== planSeq) return;
+        $('pdf').replaceWith(canvas);
+        plan = { ...cal, fileId: cal.m0.fileId, w: vp.width, h: vp.height };
+        $('planMsg').hidden = true;
+        fit();
+        kabel?.planChanged(); // ny ritning: kabelvyn ritar om och zoomar till det man arbetar med
+        loadUnderlag();
+      } catch (e) {
+        if (my !== undefined && my !== planSeq) return;
+        plan = null;
+        planFailed = !!camera?.position; // kameran fanns: våningen saknar ritning, försök inte igen förrän våningen byts
+        $('here').hidden = true;
+        $('planMsg').hidden = false;
+        $('planMsg').textContent = 'Ingen ritning för den här våningen. (' + (e.message || e.code || 'okänt fel') + ')';
+      } finally {
+        if (my !== undefined && loadingFile === cal?.m0.fileId) loadingFile = null; // bara den som laddade
+      }
+    }
+
+    // Positionsmarkören: grön punkt + synkon i kamerans riktning, och en orange nål för senast klickade objekt.
+    let picked = null;
+    function drawHere() {
+      if (!plan || !camera) return;
+      const pin = $('pin');
+      pin.hidden = !picked;
+      if (picked) {
+        const [pu, pv] = plan.toPlan(picked[0], picked[1]);
+        Object.assign(pin.style, { left: `${pu * plan.w}px`, top: `${pv * plan.h}px`, transform: `scale(${1 / view.zoom})` });
+      }
+      const [x, y] = worldOf(camera.position);
+      const [u, v] = plan.toPlan(x, y);
+      const [qx, qy, qz, qw] = camera.quaternion;
+      // Kameran tittar längs lokal −z. Riktningen i världen (x, y) = (fx, fz) i kamerans system.
+      const fx = -2 * (qx * qz + qw * qy), fz = -(1 - 2 * (qx * qx + qy * qy));
+      const [u2, v2] = plan.toPlan(x + fx, y + fz);
+      const angle = Math.atan2((v2 - v) * plan.h, (u2 - u) * plan.w) * 180 / Math.PI;
+      const here = $('here');
+      here.hidden = false;
+      here.style.left = `${u * plan.w}px`;
+      here.style.top = `${v * plan.h}px`;
+      here.style.transform = `scale(${1 / view.zoom})`;
+      $('cone').setAttribute('transform', `rotate(${angle})`);
+    }
+
+    // ---------- panorera/zooma ritningen ----------
+    // Kabellagrets bredder följer zoomen via --mw (ett stilbyte, inte omritning av tusentals linjer); pennan ritas om.
+    const applyView = () => {
+      $('stage').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+      $('cables').style.setProperty('--mw', 2.5 / view.zoom);
+      $('calpts').style.setProperty('--mw', 2.5 / view.zoom);
+      drawHere();
+      drawInk();
+    };
+    function fit() {
+      if (!plan) return;
+      const r = $('plan').getBoundingClientRect();
+      view.zoom = Math.min(r.width / plan.w, r.height / plan.h) * 0.95 || 0.2;
+      view.x = (r.width - plan.w * view.zoom) / 2;
+      view.y = (r.height - plan.h * view.zoom) / 2;
+      applyView();
+    }
+    function zoomAt(factor, cx, cy) {
+      const z = Math.min(8, Math.max(0.05, view.zoom * factor));
+      view.x = cx - (cx - view.x) * (z / view.zoom);
+      view.y = cy - (cy - view.y) * (z / view.zoom);
+      view.zoom = z;
+      applyView();
+    }
+    // Rätt vy: zooma till objektens utbredning, bredvid eller under kabelpanelen.
+    function fitToShapes(shapes) {
+      if (!plan || !shapes.length) return;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const s of shapes) for (const p of s.line ?? [s.point]) {
+        const [u, v] = plan.toPlan(p[0], p[1]);
+        x0 = Math.min(x0, u * plan.w); x1 = Math.max(x1, u * plan.w); y0 = Math.min(y0, v * plan.h); y1 = Math.max(y1, v * plan.h);
+      }
+      const r = planEl.getBoundingClientRect(), pr = $('kabelpanel').getBoundingClientRect(), pad = 30;
+      const side = r.width > 760; // brett: panelen till vänster; smalt: panelen överst
+      const left = side ? pr.width + 20 : 0, top = side ? 0 : Math.min(pr.height + 10, r.height * 0.5); // en hög panel får inte trycka ihop ritningen
+      const w = Math.max(x1 - x0, 1), hh = Math.max(y1 - y0, 1);
+      view.zoom = Math.min(8, Math.max(0.05, Math.min((r.width - left - 2 * pad) / w, (r.height - top - 2 * pad) / hh)));
+      view.x = left + (r.width - left - w * view.zoom) / 2 - x0 * view.zoom;
+      view.y = top + (r.height - top - hh * view.zoom) / 2 - y0 * view.zoom;
+      applyView();
+    }
+    const planEl = $('plan');
+    planEl.addEventListener('wheel', (e) => {
+      if (e.target.closest('.kabelpanel, .underlag, .calbar')) return; // panelen skrollar själv
+      e.preventDefault();
+      const r = planEl.getBoundingClientRect();
+      zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+
+    // Pekare: ett finger eller musknapp panorerar, eller markerar med pennan när en kabelgrupp är vald. Två fingrar
+    // panorerar och nyper för zoom, även mitt i ett drag (draget släpps då). Med penna aktiv panorerar höger-/mittenknappen.
+    const pointers = new Map();
+    let drag = null, pinch = null, stroke = null;
+    const twoFingers = () => {
+      const [a, b] = [...pointers.values()];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+    };
+    planEl.addEventListener('contextmenu', (e) => { if (kabelPen?.onStroke) e.preventDefault(); });
+    planEl.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.zoom, .kabelpanel, .underlag, .calbar')) return;
+      try { planEl.setPointerCapture(e.pointerId); } catch { /* pekaren redan släppt */ }
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        stroke = drag = null;
+        drawInk();
+        pinch = { ...twoFingers(), vx: view.x, vy: view.y, zoom: view.zoom };
+        return;
+      }
+      if (pointers.size > 2) return;
+      if (kabelPen?.onStroke && !picking && e.button === 0) { stroke = { id: e.pointerId, pts: [], last: null }; addStrokePoint(e); }
+      else drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
+    });
+    planEl.addEventListener('pointermove', (e) => {
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      p.x = e.clientX; p.y = e.clientY;
+      if (pinch && pointers.size === 2) {
+        const m = twoFingers(), r = planEl.getBoundingClientRect();
+        const z = Math.min(8, Math.max(0.05, pinch.zoom * m.d / pinch.d)), k = z / pinch.zoom;
+        view.zoom = z; // punkten under fingrarnas startmitt följer med fingrarna
+        view.x = m.x - r.left - (pinch.x - r.left - pinch.vx) * k;
+        view.y = m.y - r.top - (pinch.y - r.top - pinch.vy) * k;
+        return applyView();
+      }
+      if (stroke?.id === e.pointerId) return addStrokePoint(e);
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.hypot(dx, dy) > 5) drag.moved = true;
+      if (drag.moved) { view.x = drag.vx + dx; view.y = drag.vy + dy; applyView(); }
+    });
+    const pointerEnd = (e) => {
+      if (!pointers.delete(e.pointerId)) return;
+      if (pinch) { if (!pointers.size) pinch = null; return; } // fingret som blir kvar gör inget
+      if (stroke?.id === e.pointerId) return finishStroke(e.type === 'pointercancel');
+      const d = drag;
+      drag = null;
+      if (d && !d.moved && e.type === 'pointerup') {
+        if (picking) return picking.step < 4 && calTap(e); // kalibrering av EL-ritningen
+        const p = planPoint(e);
+        if (p && kabelPen?.onTap?.(p, metersPerPx())) return; // kabelvyn tog trycket (till exempel en stege)
+        goToPlanPoint(e);
+      }
+    };
+    planEl.addEventListener('pointerup', pointerEnd);
+    planEl.addEventListener('pointercancel', pointerEnd);
+    // Världspunkt [x, y] under pekaren, eller null utanför ritningen.
+    function planPoint(e) {
+      if (!plan) return null;
+      const r = $('pdf').getBoundingClientRect();
+      const u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+      return u < 0 || u > 1 || v < 0 || v > 1 ? null : plan.toWorld(u, v);
+    }
+    // Klick i ritningen → kameran flyttas dit på samma höjd (våningen är låst, som i delad vy i fält-appar).
+    async function goToPlanPoint(e) {
+      const p = camera && planPoint(e);
+      if (p) await moveCamera(p);
+    }
+    // Kameran till en punkt [x, y] på samma höjd: våningen och blickriktningen behålls.
+    async function moveCamera([x, y]) {
+      if (!camera) return;
+      const pos = [x, camera.position[1], y];
+      camera = { ...camera, position: pos };
+      drawHere();
+      await sb.setCameraPosition(pos);
+    }
+    $('zoomIn').onclick = () => { const r = planEl.getBoundingClientRect(); zoomAt(1.4, r.width / 2, r.height / 2); };
+    $('zoomOut').onclick = () => { const r = planEl.getBoundingClientRect(); zoomAt(1 / 1.4, r.width / 2, r.height / 2); };
+    $('zoomFit').onclick = fit;
+
+    // ---------- EL-ritningen som underlag (per våning) ----------
+    // Elektrikern lägger in EL-ritningen (PDF) för våningen och kalibrerar den med två punktpar: samma punkt i
+    // EL-ritningen och i StreamBIM:s ritning, två gånger. Avbildningen sida (pt) → värld (m) sparas, så den följer med
+    // när StreamBIM:s ritning byts. PDF:en sparas i webbläsarens Cache Storage, kalibreringen i localStorage.
+    // ponytail: bara i den här webbläsaren; delas med andra först när backenden tar emot filer.
+    const UNDER_PX = 4000; // EL-ritningen renderas så här bred (A1 1:50 → ungefär 1 cm per pixel)
+    const under = { floor: null, name: null, pdfW: 0, pdfH: 0, s: 1, cal: null, show: store.get('platsvy-underlag-visa') ?? 'el' };
+    let picking = null; // kalibrering: { step: 0–4, el: [[pt]], world: [[m]], cal }
+    let underSeq = 0;
+    const underKey = () => `platsvy-underlag-${projectId}`;
+    const underMeta = () => { try { return JSON.parse(store.get(underKey())) ?? {}; } catch { return {}; } };
+    const setUnderMeta = (floorId, v) => { const m = underMeta(); if (v) m[floorId] = v; else delete m[floorId]; store.set(underKey(), JSON.stringify(m)); };
+    const underUrl = (floorId) => new URL(`/platsvy-underlag/${projectId}/${encodeURIComponent(floorId)}.pdf`, location.origin).href;
+    async function underBlob(floorId, blob) {
+      const c = await caches.open('platsvy-underlag');
+      if (blob === undefined) return (await c.match(underUrl(floorId)))?.blob();
+      if (blob === null) return c.delete(underUrl(floorId));
+      return c.put(underUrl(floorId), new Response(blob, { headers: { 'content-type': 'application/pdf' } }));
+    }
+    async function loadUnderlag() {
+      const floorId = $('floor').value;
+      if (!plan || !projectId) return;
+      if (under.floor === floorId) return placeEl();
+      const my = ++underSeq;
+      Object.assign(under, { floor: floorId, name: null, cal: null, pdfW: 0 });
+      picking = null;
+      placeEl();
+      const meta = underMeta()[floorId];
+      if (meta) {
+        const blob = await underBlob(floorId).catch(() => null);
+        if (my !== underSeq) return;
+        if (blob) {
+          try { if (!(await renderEl(blob, my))) return; Object.assign(under, { name: meta.name, cal: meta.cal }); }
+          catch (e) { say(`EL-ritningen gick inte att läsa: ${e.message}`); }
+        } else say('EL-ritningen för våningen finns inte längre i webbläsaren. Lägg in den igen.');
+      }
+      placeEl();
+    }
+    async function renderEl(blob, my) {
+      const pdf = await pdfjs.getDocument({ data: await blob.arrayBuffer() }).promise;
+      const page = await pdf.getPage(1);
+      const vp0 = page.getViewport({ scale: 1 }), s = Math.min(UNDER_PX / vp0.width, UNDER_PX / vp0.height);
+      const vp = page.getViewport({ scale: s });
+      const canvas = h('canvas', { id: 'el', width: Math.round(vp.width), height: Math.round(vp.height) });
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+      if (my !== underSeq) return false;
+      $('el').replaceWith(canvas);
+      // Skalan som står på ritningen (vanligast förekommande 1:N) ger storleken före kalibreringen: 1 pt = 0,0254/72 m på papper.
+      const ratios = (await page.getTextContent()).items.map((i) => i.str.match(/^\s*1\s*:\s*(\d{2,4})\s*$/)?.[1]).filter(Boolean);
+      const ratio = +ratios.sort((a, b) => ratios.filter((x) => x === b).length - ratios.filter((x) => x === a).length)[0] || 0;
+      Object.assign(under, { pdfW: vp0.width, pdfH: vp0.height, s, ratio });
+      return true;
+    }
+    // Före kalibrering: sidan över StreamBIM-ritningen med samma mitt, ovriden, i ritningens skala (annars samma bredd).
+    function guessCal() {
+      const [x0] = plan.toWorld(0, 0), [x1] = plan.toWorld(1, 1), [cx, cy] = plan.toWorld(0.5, 0.5);
+      const k = under.ratio ? (0.0254 / 72) * under.ratio : Math.abs(x1 - x0) / under.pdfW || 0.01;
+      return { a: k, b: 0, c: 0, d: -k, e: cx - (k * under.pdfW) / 2, f: cy + (k * under.pdfH) / 2 };
+    }
+    const currentCal = () => picking?.cal ?? under.cal ?? guessCal();
+    // EL-canvasens pixlar → StreamBIM-ritningens pixlar, som CSS-matris [a, b, c, d, e, f].
+    function elMatrix() {
+      const m = currentCal(), s = under.s;
+      const toPx = (x, y) => { const [u, v] = plan.toPlan(...applyAffine(m, [x / s, y / s])); return [u * plan.w, v * plan.h]; };
+      const o = toPx(0, 0), ex = toPx(1, 0), ey = toPx(0, 1);
+      return [ex[0] - o[0], ex[1] - o[1], ey[0] - o[0], ey[1] - o[1], o[0], o[1]];
+    }
+    function placeEl() {
+      const has = !!(plan && under.pdfW && under.floor === $('floor').value);
+      const mode = !has ? 'sb' : picking ? (picking.step === 4 ? 'both' : picking.step % 2 ? 'sb' : 'el') : under.show;
+      $('el').hidden = mode === 'sb';
+      $('stage').classList.toggle('show-el', mode === 'el');
+      $('stage').classList.toggle('show-both', mode === 'both');
+      if (has) $('el').style.transform = `matrix(${elMatrix().join(',')})`;
+      $('underSeg').hidden = !has || !!picking;
+      for (const b of $('underSeg').querySelectorAll('button')) b.ariaPressed = String(b.dataset.show === under.show);
+      $('underName').textContent = has ? `${under.name}${under.cal ? '' : ' · inte kalibrerad'}` : 'Ingen EL-ritning för våningen';
+      $('underCal').hidden = $('underRemove').hidden = !has;
+      $('underMenuBtn').textContent = has && !under.cal ? 'EL-ritning (ej kalibrerad)' : 'EL-ritning';
+      drawCalPts();
+      calUi();
+    }
+    function drawCalPts() {
+      const svg = $('calpts');
+      if (!picking || !plan) return svg.replaceChildren();
+      svg.setAttribute('width', plan.w);
+      svg.setAttribute('height', plan.h);
+      const [a, b, c, d, e, f] = elMatrix(), s = under.s;
+      const dot = ([x, y], cls) => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); el.setAttribute('cx', x); el.setAttribute('cy', y); el.setAttribute('class', cls); return el; };
+      svg.replaceChildren(...picking.el.map(([x, y]) => dot([a * x * s + c * y * s + e, b * x * s + d * y * s + f], 'el')),
+        ...picking.world.map(([X, Y]) => { const [u, v] = plan.toPlan(X, Y); return dot([u * plan.w, v * plan.h], 'sb'); }));
+    }
+    const CAL_TEXT = [
+      '<b>1 av 4</b> · Zooma in och tryck på en tydlig punkt i EL-ritningen, till exempel en axelkorsning eller ett pelarhörn.',
+      '<b>2 av 4</b> · Tryck på <b>samma punkt</b> i StreamBIM-ritningen.',
+      '<b>3 av 4</b> · Tryck på en andra punkt i EL-ritningen, gärna långt från den första.',
+      '<b>4 av 4</b> · Tryck på samma punkt i StreamBIM-ritningen.',
+      '<b>Klart.</b> EL-ritningen ligger genomskinlig över StreamBIM-ritningen. Stämmer väggarna? Spara, eller gör om.',
+    ];
+    function calUi() {
+      $('calbar').hidden = !picking;
+      // Under kalibreringen gäller en annan rad längst ned; den gamla tillbaka efteråt.
+      if (picking && calUi.hint == null) { calUi.hint = $('hint').textContent; $('hint').textContent = 'Tryck för att välja punkt · dra för att panorera · hjul eller nyp för zoom'; }
+      if (!picking && calUi.hint != null) { $('hint').textContent = calUi.hint; calUi.hint = null; }
+      if (!picking) return;
+      $('calText').innerHTML = CAL_TEXT[picking.step];
+      $('calSave').hidden = $('calRedo').hidden = picking.step !== 4;
+    }
+    function startCal() {
+      if (!under.pdfW) return;
+      picking = { step: 0, el: [], world: [], cal: null };
+      $('underMenu').hidden = true;
+      placeEl();
+    }
+    function calTap(e) {
+      const r = $('pdf').getBoundingClientRect();
+      const px = [((e.clientX - r.left) / r.width) * plan.w, ((e.clientY - r.top) / r.height) * plan.h];
+      if (picking.step % 2 === 0) {
+        const [a, b, c, d, ex, ey] = elMatrix(), det = a * d - b * c, x = px[0] - ex, y = px[1] - ey;
+        picking.el.push([(d * x - c * y) / det / under.s, (-b * x + a * y) / det / under.s]);
+      } else picking.world.push(plan.toWorld(px[0] / plan.w, px[1] / plan.h));
+      picking.step++;
+      if (picking.step === 2) {
+        // Efter första paret: flytta EL-ritningen så att punkten hamnar rätt, så att nästa punkt är lätt att hitta.
+        const m = { ...currentCal() }, [X, Y] = applyAffine(m, picking.el[0]);
+        picking.cal = { ...m, e: m.e + picking.world[0][0] - X, f: m.f + picking.world[0][1] - Y };
+      }
+      if (picking.step === 4) {
+        try { picking.cal = similarity(picking.el, picking.world); }
+        catch (err) { say(err.message); picking = { step: 0, el: [], world: [], cal: null }; }
+      }
+      placeEl();
+    }
+    $('calCancel').onclick = () => { picking = null; placeEl(); };
+    $('calRedo').onclick = () => startCal();
+    $('calSave').onclick = () => {
+      under.cal = picking.cal;
+      setUnderMeta(under.floor, { name: under.name, cal: under.cal });
+      picking = null;
+      under.show = 'el';
+      store.set('platsvy-underlag-visa', 'el');
+      placeEl();
+      say(`EL-ritningen är kalibrerad för ${floorName()}.`);
+    };
+    for (const b of $('underSeg').querySelectorAll('button')) b.onclick = () => { under.show = b.dataset.show; store.set('platsvy-underlag-visa', under.show); placeEl(); };
+    $('underMenuBtn').onclick = () => { const open = $('underMenu').hidden; $('underMenu').hidden = !open; $('underMenuBtn').ariaExpanded = String(open); };
+    $('underLoad').onclick = () => { $('underMenu').hidden = true; $('underFile').click(); };
+    $('underCal').onclick = () => startCal();
+    $('underRemove').onclick = async () => {
+      $('underMenu').hidden = true;
+      if (!confirm(`Ta bort EL-ritningen för ${floorName()}?`)) return;
+      await underBlob(under.floor, null).catch(() => {});
+      setUnderMeta(under.floor, null);
+      under.floor = null;
+      loadUnderlag();
+    };
+    $('underFile').onchange = async () => {
+      const file = $('underFile').files[0];
+      $('underFile').value = '';
+      if (!file || !plan) return;
+      const floorId = $('floor').value;
+      say(`Läser ${file.name}…`);
+      try {
+        await underBlob(floorId, file);
+        setUnderMeta(floorId, { name: file.name, cal: null });
+        under.floor = null;
+        await loadUnderlag();
+        say(`${file.name} inlagd för ${floorName()}. Kalibrera den med två punkter.`);
+        startCal();
+      } catch (e) { say(`Kunde inte lägga in EL-ritningen: ${e.message}`); }
+    };
+
+    // ---------- märkpennan ----------
+    // Bredd i skärmpixlar: samma på skärmen oavsett zoom, så att den alltid ser ut som en överstrykning.
+    const PEN_PX = 26; // större penna: lättare att träffa med fingret
+    const SMOOTH_PX = 4; // punkter som avviker mindre än så här många skärmpixlar räknas som darr
+    const DONE = '#2fe39a';
+    const metersPerPx = () => {
+      const [x0, y0] = plan.toWorld(0, 0), [x1, y1] = plan.toWorld(1 / plan.w, 0);
+      return Math.hypot(x1 - x0, y1 - y0) / view.zoom;
+    };
+    function drawInk() {
+      const svg = $('ink');
+      if (!plan) return svg.replaceChildren();
+      svg.setAttribute('width', plan.w);
+      svg.setAttribute('height', plan.h);
+      const px = (p) => { const [u, v] = plan.toPlan(p[0], p[1]); return [u * plan.w, v * plan.h]; };
+      const svgEl = (tag, attrs) => {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        el.style[tag === 'polyline' ? 'stroke' : 'fill'] = DONE; // inline-stil: vinner över CSS
+        return el;
+      };
+      const w = PEN_PX / view.zoom;
+      const line = (pts) => svgEl('polyline', { points: pts.map((p) => px(p).join(',')).join(' '), 'stroke-width': w });
+      const dot = (p) => { const [cx, cy] = px(p); return svgEl('circle', { cx, cy, r: w * 0.7 }); };
+      // Bara det kabelvyn visar just nu (dess filter); inget när kabelvyn är stängd.
+      const marks = (kabelPen?.filter ? floorRegs().filter(kabelPen.filter) : []).flatMap((r) => (r.parts ?? []).map(([, , g, iv = [0, 1]]) => (g.length === 4
+        ? line([[g[0] + iv[0] * (g[2] - g[0]), g[1] + iv[0] * (g[3] - g[1])], [g[0] + iv[1] * (g[2] - g[0]), g[1] + iv[1] * (g[3] - g[1])]])
+        : dot(g))));
+      const live = stroke?.pts;
+      svg.replaceChildren(...marks, ...(live?.length ? [live.length === 1 ? dot(live[0]) : line(live)] : []));
+    }
+    // Punkterna samlas medan man drar (var 3:e skärmpixel) och visas direkt.
+    function addStrokePoint(e) {
+      if (stroke.last && Math.hypot(e.clientX - stroke.last[0], e.clientY - stroke.last[1]) < 3) return;
+      const p = planPoint(e);
+      if (!p) return;
+      stroke.last = [e.clientX, e.clientY];
+      stroke.pts.push(p);
+      drawInk();
+    }
+    // När pennan lyfts får kabelvyn draget (utjämnat), eller ett tryck om man inte drog.
+    function finishStroke(cancelled) {
+      const s = stroke;
+      stroke = null;
+      if (!cancelled && s?.pts.length && kabelPen?.onStroke) {
+        const mpp = metersPerPx();
+        const tap = s.pts.length < 2 || lengthOf(s.pts) < 8 * mpp;
+        kabelPen.onStroke({ path: tap ? [s.pts[0]] : simplify(s.pts, SMOOTH_PX * mpp), tap, mpp });
+      }
+      drawInk();
+    }
+
+    // ---------- registreringar ----------
+    async function loadRegs() {
+      regs = await register.list(projectId);
+      drawInk();
+      kabel?.regsChanged();
+      $('signin').hidden = !needsSignIn() || !!(await getToken());
+    }
+    // Med backend: en kort rad om det som inte nått fram.
+    function queueNote() {
+      const n = register.pending(projectId), bad = register.rejected(projectId).length;
+      return [n && `${n} väntar på att skickas${$('signin').hidden ? '' : ' – logga in'}`, bad && `${bad} nekade av servern (se Mängdlistan)`].filter(Boolean).join(' · ');
+    }
+    $('signin').onclick = () => signIn()
+      .then(() => { say(`Inloggad som ${signedInAs()}`); return register.flush(projectId); })
+      .then(loadRegs)
+      .catch((e) => say(`Inloggningen misslyckades: ${e.message}`));
+
+    // ---------- modellobjekt i ritningen ----------
+    // StreamBIM:s API ger inte objektens form. Sökningen (fieldUnion) har däremot den omslutande lådan (MinX … MaxZ),
+    // längden och ofta bredden: raka objekt (kabelsegment) blir linjer ur lådan (app/linjer.js), övriga en prick i
+    // lådans mitt. Location~Global X/Y går inte att använda: i el-modellen är det modellens nollpunkt för alla objekt.
+    const hasBox = (p) => [p.MinX, p.MinY, p.MaxX, p.MaxY].every(Number.isFinite);
+    const widthOf = (p) => {
+      const k = Object.keys(p).find((x) => /~Width$/.test(x) && Number.isFinite(p[x]));
+      const w = k ? p[k] : 0;
+      return w > 5 ? w / 1000 : w; // utan enhet i sökhuvudet: millimeter
+    };
+    // Nyckel = GUID + läge: samma GUID förekommer flera gånger i sökningen (testprojektet), ibland med olika geometri och ibland
+    // som exakt samma rad två gånger. Dubbletterna tas bort, så att modellens mängd inte räknas dubbelt.
+    const keyOf = (o) => `${o.guid}@${((o.p.MinX + o.p.MaxX) / 2).toFixed(2)},${((o.p.MinY + o.p.MaxY) / 2).toFixed(2)},${(o.p.MinZ ?? 0).toFixed(2)}`;
+    const uniq = (objs) => { const seen = new Set(); return objs.filter((o) => { const k = hasBox(o.p) ? keyOf(o) : o.guid; return !seen.has(k) && seen.add(k); }); };
+    // Sökrader → [{ p, key, z, len, line: [[x, y], [x, y]] } | { p, key, z, len, point: [x, y] }], p i meter.
+    function shapesOf(rows, header, kind) {
+      const objs = uniq(prepareRows({ header, rows }).filter((o) => hasBox(o.p)));
+      if (!LINEAR.test(kind)) return objs.map((o) => ({ p: o.p, key: keyOf(o), z: o.p.MinZ, len: 1, point: [(o.p.MinX + o.p.MaxX) / 2, (o.p.MinY + o.p.MaxY) / 2] }));
+      const lines = linesOf(objs.map(({ p }) => ({ x0: p.MinX, y0: p.MinY, x1: p.MaxX, y1: p.MaxY, w: widthOf(p) })));
+      return objs.map((o, i) => ({ p: o.p, key: keyOf(o), z: o.p.MinZ, len: modelLength([o]), line: lines[i] }));
+    }
+
+    // ---------- kabelvyn (app/kabelvy.js) ----------
+    // Elektrikerns arbetslista per central och grupp, live ur modellen: dra kabel, montera, koppla in, kontrollera.
+    const kabelCtx = {
+      $, h, store, num, say, PEN_PX,
+      panel: $('kabelpanel'), svg: $('cables'),
+      buildingId: async () => (buildingId ??= await sb.getBuildingId()),
+      searchRows: (filter, opts) => searchRows(sb, filter, opts),
+      shapesOf, floorName, fitToShapes,
+      regs: () => floorRegs(),
+      planReady: () => !!plan,
+      planSize: () => ({ w: plan.w, hgt: plan.h }),
+      toPx: (p) => { const [u, v] = plan.toPlan(p[0], p[1]); return [u * plan.w, v * plan.h]; },
+      setPen: (p) => { kabelPen = p; planEl.classList.toggle('pen', !!p?.onStroke); drawInk(); },
+      save: async (f) => {
+        const q = register.partsQuantity(f.parts);
+        const reg = { id: crypto.randomUUID(), projectId, floorId: $('floor').value, floorName: floorName(), status: 'done', user: signedInAs() ?? user,
+          created: new Date().toISOString(), vertical: 0, ...f, planLength: f.kind === 'line' ? q : 0, quantity: q };
+        try { await register.save(reg); } catch (e) { return say(`Kunde inte spara: ${e.message}`); }
+        await loadRegs();
+      },
+      remove: async (id) => { await register.remove(projectId, id); await loadRegs(); },
+      undo: async () => {
+        const last = floorRegs().filter((r) => !!r.central).at(-1);
+        if (!last) return say('Inget att ångra.');
+        // En avbockning i bulk (lasso, Alla i rummet, Alla dragna grupper) sparas som flera registreringar med samma batch.
+        const all = last.batch ? floorRegs().filter((r) => r.batch === last.batch) : [last];
+        for (const r of all) await register.remove(projectId, r.id);
+        await loadRegs();
+        const what = { Kabeldragning: 'dragen kabel', Montage: 'montage', Inkoppling: 'inkoppling', Kontroll: 'kontroll' }[last.type] ?? last.type;
+        const n = all.reduce((t, r) => t + (r.type === 'Montage' ? r.parts?.length ?? 1 : 1), 0);
+        say([`Ångrat: ${what}${n > 1 ? ` (${n} st)` : ''}${all.length === 1 && last.group ? ` i gr ${last.group}` : ''}`, queueNote()].filter(Boolean).join(' · '));
+      },
+      close: () => closeKabel(),
+      // StreamBIM:s REST-API (JSON:API) som den inloggade användaren, via widget-API:t. makeApiRequest löser bara
+      // vid HTTP 200; andra svar blir ett fel som inte går att skicka tillbaka (DataCloneError), därav det allmänna felet.
+      api: async (path, { method = 'GET', body } = {}) => {
+        const url = `${sbOrigin}/project-${projectId}/api/v1/v2/${path}`;
+        let text;
+        try { text = await sb.makeApiRequest({ url, method, ...(body && { body }) }); }
+        catch (e) { throw new Error(`StreamBIM svarade inte OK på ${method} ${path.split('?')[0]}`); }
+        return text ? JSON.parse(text) : null;
+      },
+      // 3D: det valda lyser och resten tonas ned. En sökning i taget (StreamBIM avbryter en pågående sökning när
+      // nästa startar); bara den senaste körs.
+      show3d: (filter) => {
+        const k = JSON.stringify(filter ?? null);
+        if (k === shown3d.key) return;
+        shown3d.key = k;
+        shown3d.run = shown3d.run.then(async () => {
+          if (shown3d.key !== k) return;
+          try {
+            if (!filter) await sb.resetObjectSearch();
+            else { await sb.applyObjectSearch(filter); await sb.setSearchVisualizationMode('FADED'); }
+          } catch { /* StreamBIM avbröt sökningen: nästa tar över */ }
+        });
+      },
+      // "Visa i 3D": kameran ställs vid det valda på samma våning. zoomToSearchResult går inte: den lyfte kameran
+      // till en annan våning (Plan 05 → Plan 07 i testprojektet), och då bytte Platsvy våning.
+      goto3d: (p) => { if ($('views').dataset.mode === 'plan') setMode('split'); moveCamera(p).catch(() => {}); },
+    };
+    function closeKabel() {
+      kabel?.hide();
+      $('kabelTool').ariaPressed = 'false';
+      $('kabelpanel').hidden = true;
+      $('hint').textContent = HINT;
+    }
+    $('kabelTool').onclick = () => {
+      if (kabel?.open) return closeKabel();
+      kabel ??= createKabelvy(kabelCtx);
+      $('kabelTool').ariaPressed = 'true';
+      $('kabelpanel').hidden = false;
+      $('hint').textContent = 'Välj central och grupp · dra längs kabeln som är dragen · tryck på en apparat när den är monterad';
+      if ($('views').dataset.mode === '3d') setMode('split');
+      kabel.show();
+    };
+
+    // ---------- visningsläge ----------
+    function setMode(mode) {
+      if (EMBED) mode = 'plan'; // StreamBIM runt omkring är 3D-vyn
+      $('views').dataset.mode = mode;
+      for (const b of document.querySelectorAll('.top .seg button')) b.ariaPressed = String(b.dataset.mode === mode);
+      store.set('platsvy-mode', mode);
+      requestAnimationFrame(fit);
+    }
+    for (const b of document.querySelectorAll('.top .seg button')) b.onclick = () => setMode(b.dataset.mode);
+
+    // ---------- lådor med widgetar (samma mörka tema som i StreamBIM) ----------
+    const forward = Object.fromEntries(API_METHODS.map((name) => [name, (...args) => sb[name](...args)]));
+    async function openPanel(name) {
+      const same = panel === name;
+      panel = same ? null : name;
+      for (const b of document.querySelectorAll('.rail [data-panel]')) b.ariaPressed = String(b.dataset.panel === panel);
+      $('drawer').querySelector('iframe')?.remove();
+      widget = null;
+      $('drawer').hidden = !panel;
+      if (!panel) return;
+      $('drawerTitle').textContent = PANELS[panel];
+      // Ny ram varje gång: annars kan den gamla widgeten besvara handslaget.
+      const frame = h('iframe', { title: PANELS[panel] });
+      $('drawer').append(frame);
+      frame.src = `../widgets/${panel}/`;
+      await StreamBIM.connectToChild(frame, forward);
+      if (panel === name) widget = StreamBIM.API;
+    }
+    for (const b of document.querySelectorAll('.rail [data-panel]')) b.onclick = () => openPanel(b.dataset.panel);
+    $('drawerClose').onclick = () => openPanel(panel);
+
+    // ---------- egenskaper för klickat objekt ----------
+    const UNITS = { millimetre: 'mm', centimetre: 'cm', metre: 'm', square_metre: 'm²', cubic_metre: 'm³', degree: '°' };
+    async function showProps(guid) {
+      let info;
+      try { info = await sb.getObjectInfo(guid); } catch { return; }
+      const p = info.properties ?? {};
+      $('propsTitle').textContent = p.Name || guid;
+      $('propsKind').textContent = [p['@kind'], p['@Building Storey']?.Name, info.layer].filter(Boolean).join(' · ');
+      const groups = (info.groups ?? []).filter((g) => g.label !== 'Geometry' && g.content?.properties?.length);
+      $('propsBody').replaceChildren(...groups.map((g, i) => h('details', { open: i < 3 },
+        h('summary', { textContent: g.label }),
+        h('dl', {}, ...g.content.properties.flatMap((q) => [
+          h('dt', { textContent: q.key }),
+          h('dd', { textContent: [q.value, q.unit && UNITS[q.unit]].filter(Boolean).join(' ') }),
+        ])))));
+      $('props').hidden = false;
+    }
+    $('propsClose').onclick = () => { $('props').hidden = true; picked = null; drawHere(); sb.deHighlightAllObjects(); };
+
+    // ---------- StreamBIM ----------
+    const callbacks = {
+      beforeInit: () => {}, // StreamBIM anropar den vid start (TypeError i konsolen om den saknas)
+      pickedObject: async (r) => {
+        if (EMBED) { picked = r?.guid && r.point ? worldOf(r.point) : null; return drawHere(); } // StreamBIM visar objektet själv
+        // Inbäddad StreamBIM markerar inte klickade objekt själv. deHighlightAllObjects svarar aldrig
+        // (StreamBIM löser inte sitt löfte) – får inte inväntas.
+        sb.deHighlightAllObjects();
+        picked = r?.guid && r.point ? worldOf(r.point) : null;
+        drawHere();
+        if (r?.guid) { sb.highlightObject(r.guid).catch(() => {}); showProps(r.guid); }
+        widget?.pickedObject(r).catch(() => {});
+      },
+      spacesChanged: (g) => widget?.spacesChanged(g).catch(() => {}),
+      floorChanged: async (id) => {
+        widget?.floorChanged(id).catch(() => {});
+        if (!$('floor').options.length) await refreshFloors(); // modellen laddades först efter inloggning
+        $('floor').value = id;
+        floorKnown = true;
+        stroke = null; // ett påbörjat drag hör till våningen det ritades på
+        drawInk();
+        kabel?.floorChanged();
+        camera = await sb.getCameraState();
+        planFailed = false;
+        loadPlan();
+      },
+      cameraChanged: (c) => {
+        widget?.cameraChanged(c).catch(() => {});
+        if (c?.position && c?.quaternion) { camera = c; requestAnimationFrame(drawHere); }
+      },
+    };
+
+    async function startWidget() {
+      // StreamBIM:s server (för REST-API:t) = sidan som bäddar in widgeten.
+      try { sbOrigin = new URL(location.ancestorOrigins?.[0] || document.referrer).origin; } catch { /* standard */ }
+      say('Ansluter till StreamBIM…');
+      await StreamBIM.connectToParent(window.parent, callbacks);
+      sb = StreamBIM.API;
+      sb.setShowExpandButton?.(true)?.catch?.(() => {}); // ritningen behöver plats: StreamBIM kan visa widgeten stor
+      $('floor').onchange = () => sb.gotoFloor($('floor').value);
+      await refreshFloors();
+      camera = await sb.getCameraState().catch(() => null);
+      floorFromCamera();
+      projectId = await sb.getProjectId();
+      user = await sb.getUserEmail().catch(() => null);
+      register.onChange(projectId, loadRegs);
+      loadRegs();
+      say(`Projekt ${projectId}`);
+      $('kabelTool').click(); // widgeten är Kablar: öppna listan direkt
+      await loadPlan();
+      loadUnderlag();
+    }
+    async function start(link) {
+      let url;
+      try { url = viewerUrl(link); sbOrigin = new URL(url).origin; } catch (e) { $('start').hidden = false; return say(e.message); }
+      store.set('platsvy-projekt', link);
+      $('start').hidden = true;
+      say('Ansluter till StreamBIM… logga in i 3D-vyn om du blir ombedd.');
+      const frame = $('sb');
+      frame.src = url;
+      await StreamBIM.connectToChild(frame, callbacks);
+      sb = StreamBIM.API;
+      sb.resetObjectSearch().catch(() => {}); // StreamBIM minns förra sessionens markering i 3D (till exempel från Kablar)
+      $('floor').onchange = () => sb.gotoFloor($('floor').value);
+      await refreshFloors();
+      camera = await sb.getCameraState();
+      floorFromCamera();
+      projectId = await sb.getProjectId();
+      user = await sb.getUserEmail().catch(() => null); // bara för visning; bevisar inte vem användaren är
+      register.onChange(projectId, loadRegs); // mängdlistan i lådan har ändrat något
+      loadRegs();
+      loadUnderlag(); // ritningen kan ha laddats före projektet
+      say(`Projekt ${projectId}`);
+      await loadPlan();
+    }
+    async function refreshFloors() {
+      floors = (await sb.getFloors().catch(() => [])).sort((a, b) => b.height - a.height);
+      $('floor').replaceChildren(...floors.map((f) => h('option', { value: f.id, textContent: f.name })));
+    }
+    // StreamBIM skickar floorChanged bara när våningen byts, inte vid start. Till dess: den högsta våningen under kameran
+    // (kamerans höjd är ögonhöjd, så 0,5 m marginal räcker för att inte välja våningen ovanför).
+    function floorFromCamera() {
+      if (floorKnown || !camera || !floors.length) return;
+      const z = -camera.position[1];
+      const f = floors.find((x) => x.height <= z + 0.5) ?? floors.at(-1);
+      if ($('floor').value !== f.id) { $('floor').value = f.id; drawInk(); kabel?.floorChanged(); }
+      floorKnown = true;
+    }
+    // Före inloggning finns varken våningar eller kamera. Försök igen tills ritningen laddats (eller saknas).
+    setInterval(async () => {
+      if (!sb || plan || planFailed) return;
+      try {
+        camera = await sb.getCameraState();
+        if (!$('floor').options.length) await refreshFloors();
+        floorFromCamera();
+        await loadPlan();
+      } catch { /* StreamBIM laddar fortfarande */ }
+    }, 4000);
+
+    $('startForm').onsubmit = (e) => { e.preventDefault(); start($('project').value); };
+    new ResizeObserver(() => requestAnimationFrame(fit)).observe(planEl); // fönster, vridning, lådor
+    setMode(store.get('platsvy-mode') ?? 'split');
+    const link = new URLSearchParams(location.search).get('projekt') ?? store.get('platsvy-projekt') ?? store.get('sb-project');
+    if (EMBED) startWidget().catch((e) => say(`Kunde inte ansluta till StreamBIM: ${e.code || e.message}`));
+    else if (link) start(link); else $('start').hidden = false;
   </script>
 </body>
 </html>
