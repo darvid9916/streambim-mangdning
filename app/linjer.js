@@ -7,9 +7,23 @@
 // Objekttyper som ritas som linjer; övriga blir en prick i lådans mitt.
 export const LINEAR = /segment$|^(wall|beam|member|railing|curtain wall)$/i;
 
+// Är även längden känd (len, kanaler) ger lådan vinkeln exakt: dx = L·cos a + w·sin a och dy = L·sin a + w·cos a är två
+// ekvationer med två obekanta. Det behövs för kanaler, som ofta är bredare än de är långa. Stämmer inte vinkeln men höjden dz
+// är längden går kanalen rakt upp, och då är den en punkt i planen.
+function solved({ x0, y0, x1, y1, w, len, dz }) {
+  const dx = x1 - x0, dy = y1 - y0, det = len * len - w * w, c = [(x0 + x1) / 2, (y0 + y1) / 2];
+  if (Math.abs(det) > 1e-6) {
+    const cos = (len * dx - w * dy) / det, sin = (len * dy - w * dx) / det;
+    if (cos > -0.03 && sin > -0.03 && Math.abs(cos * cos + sin * sin - 1) < 0.05) return { c, h: [(len / 2) * Math.max(0, cos), (len / 2) * Math.max(0, sin)] };
+  }
+  return Math.abs(dz - len) < 0.03 ? { c, h: [0, 0] } : null;
+}
+
 // Låda { x0, y0, x1, y1, w } (meter, w = objektets bredd eller 0) → mitt c och halva riktningen h = [hx, hy], hx, hy ≥ 0.
 // Ett segment med vinkeln a, längden L och bredden w har lådan dx = L·cos a + w·sin a, dy = L·sin a + w·cos a.
-export function axisOf({ x0, y0, x1, y1, w = 0 }) {
+export function axisOf(box) {
+  const { x0, y0, x1, y1, w = 0 } = box, exact = box.len && solved(box);
+  if (exact) return exact;
   const dx = x1 - x0, dy = y1 - y0, c = [(x0 + x1) / 2, (y0 + y1) / 2];
   if (Math.min(dx, dy) <= w * 1.05 + 1e-6) { // längs x eller y: ingen lutning att välja
     return { c, h: dx >= dy ? [dx / 2, 0] : [0, dy / 2] }; // a = 0: dx = L, dy = w

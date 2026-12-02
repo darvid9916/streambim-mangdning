@@ -23,12 +23,35 @@ export function placeOf(p) {
 // Naturlig sortering: "4" < "13" < "15,16,17", "1-05-1-3-G-1" < "1-05-2-3-G-1".
 export const natural = (a, b) => String(a).localeCompare(String(b), 'sv', { numeric: true });
 
+// Hur el-objekten grupperas, och vad som söks på. Ventilation har sina egna i app/discipliner.js.
+export const EL_KEYS = { system: (p) => systemOf(p) ?? '?', central: centralOf, group: (p) => groupOf(p) ?? '–', type: cableTypeOf, name: productOf,
+  sysText: (code) => `${SYSTEMS[code] ?? ''} ${code}`, groupText: (id) => `grupp ${id}`, topText: (c) => c.id,
+  deviceText: (p) => [productOf(p), deviceName(p), p['BIP~Typ'], p['Type Name'], placeOf(p).place].filter(Boolean).join(' ') };
+
+// ---------- ventilation: aggregat, system och dimension ----------
+// SystemCode är "LB0501-T1": aggregatet LB0501 och dess tilluft T1. Koder utan aggregat (F1, O1) och don utan kod samlas.
+export const NO_AGGREGATE = 'Utan aggregat', NO_SYSTEM = 'Utan system';
+export const systemCodeOf = (p) => first(p, ['BIP~SystemCode']) ?? NO_SYSTEM;
+export const aggregateOf = (code) => /^(.+\d)-[^-]+$/.exec(code)?.[1] ?? NO_AGGREGATE;
+const AIR = { 'Supply Air': 'Tilluft', 'Return Air': 'Frånluft', 'Exhaust Air': 'Avluft' };
+// "Tilluft · Kontor": luftslaget, och namnet ur SystemID utan koden.
+export const airOf = (p = {}) => [AIR[p['BIP~SystemType']] ?? p['BIP~SystemType'], /^\S+\s+(.+)$/.exec(p['BIP~SystemID'] ?? '')?.[1]].filter(Boolean).join(' · ');
+export const ductSizeOf = (p) => { const v = first(p, ['BIP~ProductSize', '_VVS_Prod~Storlek']); return v && (/^\d+$/.test(v) ? `Ø${v}` : v); };
+export const donName = (p) => [first(p, ['_VVS_Prod~Beteckning']), first(p, ['BIP~ProductType', '_VVS_Prod~Produkt'])].filter(Boolean).join(' ') || 'Don';
+// Systemets kanaler per dimension, störst först. Samma form som splitCables, så att listan och pennan är gemensamma.
+export function splitBySize(cables) {
+  const by = new Map(), area = (n) => { const [a, b] = (n.match(/\d+/g) ?? [0]).map(Number); return b ? a * b : (a * a * Math.PI) / 4; };
+  for (const s of cables) { const n = ductSizeOf(s.p) ?? 'Utan dimension'; (by.get(n) ?? by.set(n, []).get(n)).push(s); }
+  return [...by].map(([name, segs]) => ({ name, segs, len: segs.reduce((t, s) => t + (s.len ?? 0), 0), ends: [], home: false })).sort((a, b) => area(b.name) - area(a.name));
+}
+
 // shapes: Platsvys modellformer ({ p, key, len, line } för kablar, { p, key, point } för apparater).
 // Svar: Map system → Map central → { id, system, groups: Map grupp → { id, central, system, cables, devices, len, types } }.
-export function indexCables(cables, devices) {
+// K: hur objekten grupperas (EL_KEYS, eller ventilationens i app/discipliner.js).
+export function indexCables(cables, devices, K = EL_KEYS) {
   const systems = new Map();
   const groupFor = (s) => {
-    const sys = systemOf(s.p) ?? '?', c = centralOf(s.p), g = groupOf(s.p) ?? '–';
+    const sys = K.system(s.p), c = K.central(s.p), g = K.group(s.p);
     if (!c) return null;
     const centrals = systems.get(sys) ?? systems.set(sys, new Map()).get(sys);
     const central = centrals.get(c) ?? centrals.set(c, { id: c, system: sys, groups: new Map() }).get(c);
@@ -39,7 +62,7 @@ export function indexCables(cables, devices) {
     if (!g) continue;
     g.cables.push(s);
     g.len += s.len ?? 0;
-    const t = cableTypeOf(s.p);
+    const t = K.type(s.p);
     if (t) g.types.add(t);
   }
   for (const s of devices) groupFor(s)?.devices.push(s);
@@ -253,4 +276,58 @@ export function trayFill(trays, cables, { lat = 0.15, below = 0.15, above = 0.3,
     }
     return { tray: t, len: L, width, on, cables, maxN, maxD, fill: width ? maxD / width : 0 };
   });
+}
+
+// ---------- checklistan i StreamBIM: vilken checklista, och vad som ska ändras ----------
+// StreamBIM sparar grupperingen som "pset~egenskap" eller, från sitt eget formulär, "pset~egenskap~typ" (BIP~Grupp~str).
+export const groupsByGroup = (groupBy) => /^(BIP|_EL_Prod)~Grupp(~\w+)?$/.test(groupBy ?? '');
+// Sökningen gäller centralen (eller våningen): varje alternativ (OR) har ett villkor "är" på värdet. Med bara något
+// alternativ skulle checklistans rader blanda flera centraler eller våningar.
+export const searchesFor = (rules, keys, value) => Array.isArray(rules) && rules.length > 0 && rules.every((and) =>
+  and.some((r) => keys.includes(r.propKey) && String(r.propValue) === String(value) && (!r.operator || r.operator === '=')));
+// before och now: gruppens läge i steget före och efter en ändring i Kablar (true, false eller null = gäller inte).
+// Raden bockas i när steget är klart. Den bockas ur bara när just den här ändringen gjorde steget oklart, så att det
+// som någon annan har bockat i (i StreamBIM eller från en annan dator) aldrig rörs.
+export const checkChange = (before, now, ticked) => (now === true && !ticked ? 'done' : before === true && now === false && ticked ? 'open' : null);
+
+// ---------- gruppens steg ----------
+// Andel klart i ett steg, 0–1, eller null när steget inte gäller (inget att göra på våningen). Meter räknas som klara inom
+// 2 %, eftersom pennan sällan träffar exakt till sista centimetern. Gruppens framsteg är snittet av stegen som gäller,
+// och gruppen är klar när alla de är klara.
+export const partShare = (done, total, slack = 0) => (total > 0 ? (done >= total * (1 - slack) ? 1 : done / total) : null);
+export const shareOf = (steps) => { const v = Object.values(steps).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; };
+
+// ---------- sök: central, kabeltyp eller apparat ----------
+// Alla ord ska finnas i träffen, och minst ett i det som söks (centralens id, kabeltypen eller gruppen, apparaten eller
+// dess rum). "uttag 1-05-2" ger alltså uttagen i den centralen, men "1-05-2" ger inte varje apparat i den.
+// Svar: { centrals: [{ system, central, groups, shapes }], cables: [{ type, system, central, group, len, shapes }],
+//         devices: [{ name, system, central, group, shapes }] }, i naturlig ordning.
+export function searchAll(systems, q, K = EL_KEYS) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean), out = { centrals: [], cables: [], devices: [] };
+  if (!words.length) return out;
+  const hit = (own, rest) => { const o = own.toLowerCase(), all = `${o} ${rest.toLowerCase()}`; return words.some((w) => o.includes(w)) && words.every((w) => all.includes(w)); };
+  for (const [system, centrals] of systems) {
+    const sys = K.sysText(system);
+    for (const c of centrals.values()) {
+      const groups = [...c.groups.values()];
+      if (hit(K.topText(c), sys)) out.centrals.push({ system, central: c.id, groups: groups.length, shapes: groups.flatMap((g) => g.cables) });
+      for (const g of groups) {
+        const at = { system, central: c.id, group: g.id }, rest = `${g.id} ${c.id} ${sys}`;
+        for (const type of g.types) {
+          if (!hit(`${type} ${K.groupText(g.id)}`, rest)) continue;
+          const shapes = g.cables.filter((s) => K.type(s.p) === type);
+          out.cables.push({ ...at, type, len: shapes.reduce((t, s) => t + (s.len ?? 0), 0), shapes });
+        }
+        const byName = new Map();
+        for (const d of g.devices) {
+          const name = K.name(d.p), { zone } = placeOf(d.p);
+          if (hit(K.deviceText(d.p), `${zone ?? ''} ${K.groupText(g.id)} ${rest}`)) (byName.get(name) ?? byName.set(name, []).get(name)).push(d);
+        }
+        for (const [name, shapes] of byName) out.devices.push({ ...at, name, shapes });
+      }
+    }
+  }
+  const order = (a, b) => natural(a.type ?? a.name ?? '', b.type ?? b.name ?? '') || natural(a.central, b.central) || natural(a.group ?? '', b.group ?? '');
+  for (const list of Object.values(out)) list.sort(order);
+  return out;
 }

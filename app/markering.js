@@ -89,3 +89,8 @@ export function inside([x, y], poly) {
   }
   return inn;
 }
+
+// Det markerades bredd på skärmen, i pixlar. Det följer ritningen: 0,8 m brett, så att utzoomade stråk inte flyter ihop.
+// Inzoomat blir det aldrig bredare än pennan, och utzoomat aldrig smalare än min, så att det gröna syns på båda sidor om
+// kabellinjen (mpp = meter per pixel).
+export const markWidth = (mpp, pen, { meters = 0.8, min = 12 } = {}) => Math.max(min, Math.min(pen, meters / mpp));

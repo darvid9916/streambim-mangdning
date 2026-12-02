@@ -108,7 +108,9 @@
     #cables .kv-route { stroke-width: calc(var(--mw, 3) * 2px); opacity: .9; }
     #cables .kv-sel { stroke-width: calc(var(--mw, 3) * 3.4px); opacity: 1; }
     #cables .kv-dim { opacity: .35; }
+    #cables .kv-duct { stroke-linecap: butt; opacity: .5; } #cables .kv-duct.kv-sel { opacity: .85; } #cables .kv-duct.kv-dim { opacity: .15; }
     #cables .kv-dev { r: calc(var(--mw, 3) * 2.8px); fill: #fff; stroke-width: calc(var(--mw, 3) * 1px); }
+    #cables .kv-hit { r: calc(var(--mw, 3) * 4.5px); fill: #ffd089; stroke-width: calc(var(--mw, 3) * 1.8px); }
     #cables .kv-label { font: 700 calc(var(--mw, 3) * 5px) system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: calc(var(--mw, 3) * 1.6px); }
     #cables .kv-num { font: 800 calc(var(--mw, 3) * 5.5px) system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: calc(var(--mw, 3) * 2px); text-anchor: middle; dominant-baseline: middle; }
     #cables .kv-num-sel { font-size: calc(var(--mw, 3) * 8px); }
@@ -133,7 +135,9 @@
     .kv-crumbs button:hover { text-decoration: underline; }
     .kv-crumbs button:focus-visible { outline: 2px solid var(--accent); }
     .kv-crumbs b { color: var(--ink); font-weight: 700; }
-    .kv-help { margin: 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface-2); display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; font-size: 12px; }
+    .kv-help { padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface-2); display: grid; gap: 8px; font-size: 12px; }
+    .kv-help dl { margin: 4px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; }
+    .kv-helpstep { display: grid; grid-template-columns: 72px 1fr; gap: 10px; align-items: center; }
     .kv-help dt { font-weight: 700; color: var(--accent-text); }
     .kv-help dd { margin: 0; }
     .kv-title { display: grid; gap: 2px; }
@@ -166,20 +170,14 @@
     .kv-bar { display: block; height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
     .kv-bar span { display: block; height: 100%; }
     .kv-sub { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
-    .kv-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    button.kv-card { text-align: left; cursor: pointer; color: inherit; font: inherit; }
-    button.kv-card:hover { border-color: var(--muted); }
-    .kv-card .kv-open { color: var(--accent-text); font-size: 11px; font-weight: 700; }
     .kv-subrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .kv-mini { height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); cursor: pointer; font-weight: 700; font-size: 12px; white-space: nowrap; }
     .kv-mini:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
     .kv-mini:disabled { opacity: .45; cursor: default; }
-    .kv-card { display: grid; gap: 4px; padding: 10px; background: var(--surface-2); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; }
-    .kv-card small { color: var(--muted); font-size: 11px; }
     .kv-big { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .kv-focus { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; gap: 4px 10px; }
     .kv-focus .kv-bar { grid-column: 1 / 4; height: 10px; border-radius: 5px; }
-    .kv-actions { display: flex; gap: 8px; }
+    .kv-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .kv-actions button { height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); cursor: pointer; font-weight: 700; }
     .kv-actions button:hover:not(:disabled) { border-color: var(--muted); }
     .kv-actions .kv-primary { flex: 1; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -189,10 +187,47 @@
     .kv-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--muted); }
     .kv-dot.on { background: var(--ok); border-color: var(--ok); }
     .kv-dot.half { background: linear-gradient(90deg, var(--ok) 50%, transparent 50%); border-color: var(--ok); }
-    .kv-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .kv-step { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); cursor: pointer; font-weight: 600; text-align: left; }
-    .kv-step.on { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
-    .kv-cab { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
+    /* De fyra stegen: en rad med läget, och en ruta om det valda steget */
+    .kv-fig { width: 72px; height: 26px; display: block; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .kv-fig .b { stroke: var(--muted); fill: var(--surface-2); }
+    .kv-fig .x { stroke: var(--accent); stroke-width: 3.4; } .kv-fig .x.f { fill: var(--accent); }
+    .kv-stepbox.on .kv-fig .x { stroke: var(--ok); } .kv-stepbox.on .kv-fig .x.f { fill: var(--ok); }
+    .kv-stepbar { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 4px; }
+    .kv-stepbar button { display: grid; justify-items: center; gap: 2px; min-width: 0; padding: 7px 2px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); cursor: pointer; font-size: 12px; }
+    .kv-stepbar button:hover { border-color: var(--muted); }
+    .kv-stepbar b { white-space: nowrap; }
+    .kv-stepbar small { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .kv-n { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; font-weight: 800; font-size: 12px; }
+    .kv-stepbar .half .kv-n { border-color: var(--ok); color: var(--ok); }
+    .kv-stepbar .on .kv-n { background: var(--ok); border-color: var(--ok); color: #0c1f13; }
+    .kv-stepbar .na { opacity: .5; }
+    .kv-stepbar button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); opacity: 1; border-radius: 8px 8px 0 0; border-bottom-color: transparent; }
+    .kv-stepbox { display: grid; grid-template-columns: 72px 1fr; gap: 8px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 0 0 8px 8px; background: var(--accent-soft); margin-top: -1px; font-size: 13px; }
+    .kv-stepbox > .kv-how, .kv-stepbox > .kv-muted { grid-column: 1 / 3; }
+    .kv-how { display: grid; gap: 6px; justify-items: start; }
+    .kv-how > b { font-size: 16px; font-variant-numeric: tabular-nums; }
+    .kv-do { height: auto; min-height: 40px; white-space: normal; text-align: left; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    /* Allt på en gång: bara kant, så att den inte förväxlas med knappen för den kabel som står ovanför */
+    .kv-all, .kv-actions .kv-all { height: auto; min-height: 36px; white-space: normal; text-align: left; background: transparent; border: 1px dashed var(--muted); color: var(--ink); font-weight: 600; }
+    .kv-link { all: unset; cursor: pointer; color: var(--accent-text); font-size: 12px; } .kv-link:hover { text-decoration: underline; } .kv-link:focus-visible { outline: 2px solid var(--accent); }
+    .kv-do:disabled { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); opacity: 1; }
+    .kv-disc { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .kv-disc button { border: 0; height: 38px; background: var(--surface-2); color: var(--muted); font-weight: 700; cursor: pointer; }
+    .kv-disc button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+    .kv-do:hover:not(:disabled) { color: var(--on-accent); filter: brightness(1.1); }
+    .kv-seg { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 3px; grid-row: 3; grid-column: 2 / 4; }
+    .kv-seg span { font-size: 10px; line-height: 16px; text-align: center; border-radius: 3px; color: var(--muted); background: linear-gradient(90deg, var(--ok-soft) var(--p, 0%), rgba(255,255,255,.07) var(--p, 0%)); overflow: hidden; white-space: nowrap; }
+    .kv-seg .on { background: var(--ok); color: #0c1f13; font-weight: 700; }
+    .kv-seg .na { opacity: .4; text-decoration: line-through; }
+    .kv-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); } .kv-legend .kv-dot:not(:first-child) { margin-left: 6px; }
+    .kv-dot.cab { width: 14px; height: 6px; border-radius: 3px; }
+    .kv-cabs li.kv-devrow.on .kv-name { color: var(--ok); }
+    .kv-cabs li.kv-cabrow.na { opacity: .5; }
+    .kv-cabs li.hit { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+    .kv-floor { border-bottom: 1px solid var(--line); padding: 6px 0; } .kv-floor summary { cursor: pointer; font-weight: 700; padding: 6px 0; } .kv-floor summary small { color: var(--muted); font-weight: 500; } .kv-floor .kv-floor { margin-left: 12px; } .kv-floor .kv-sub { margin: 8px 0 0 12px; }
+    .kv-cab { display: grid; gap: 6px; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .kv-cab small { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+    .kv-cab .kv-do { width: 100%; text-align: center; }
     .kv-cab-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
     .kv-cab-head b { font-size: 16px; }
     .kv-cab-head span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -212,6 +247,9 @@
     .kv-cl small { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
     .kv-cl-items { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
     .kv-cl-item.on { color: var(--ok); font-weight: 600; }
+    .kv-cl { font-size: 12px; }
+    .kv-cl .kv-mini { justify-self: start; height: auto; min-height: 34px; white-space: normal; text-align: left; }
+    .kv-cl-warn { color: #ffb224; }
     @media (max-width: 760px) { .kabelpanel { max-height: 48%; } }
 
     /* Egenskaper för valt objekt: över 3D-vyns högerkant, så att ritning och modell behåller sin bredd */
@@ -240,7 +278,14 @@
     body.widget #kabelTool { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 700; white-space: nowrap; }
     body.widget #kabelTool svg { width: 18px; height: 18px; }
     body.widget #kabelTool[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-    body.widget #status { display: block; min-width: 0; }
+    /* Smal panel: meddelanden som en rad över ritningen (klipps annars i toppfältet), och EL-ritning nere till vänster
+       så att den inte täcker Kablars knappar. */
+    body.widget #status { display: block; position: fixed; z-index: 3; left: 10px; right: 60px; bottom: 54px; margin: 0; padding: 8px 12px; border-radius: 8px; background: rgba(35,36,39,.96); border: 1px solid var(--line); color: var(--ink); white-space: normal; pointer-events: none; }
+    body.widget #status:empty, body.widget .hint { display: none; }
+    body.widget .underlag { top: auto; bottom: 10px; left: 10px; right: auto; justify-content: start; }
+    body.widget .umenu { top: auto; bottom: 40px; left: 0; right: auto; }
+    body.widget .kabelpanel { max-height: calc(100% - 130px); }
+    @media (max-width: 760px) { body.widget .kabelpanel { max-height: 55%; } }
 
     /* Start: välj projekt */
     .start { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 10; }
@@ -276,7 +321,7 @@
   </header>
 
   <nav class="rail" aria-label="Verktyg">
-    <button id="kabelTool" title="Kablar per central och grupp: dra, montera, koppla in, kontrollera" aria-pressed="false">
+    <button id="kabelTool" title="Arbetslistan: el per central och grupp, ventilation per aggregat och system" aria-pressed="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h5v5H3zM8 7.5h3c4 0 3 9 7 9h3M17 14v5"/></svg>Kablar
     </button>
     <span class="sep" aria-hidden="true"></span>
@@ -347,8 +392,10 @@
     import * as pdfjs from './vendor/pdfjs/pdf.min.mjs';
     import { affine, lengthOf, simplify, similarity, applyAffine } from './geometri.js';
     import { linesOf, LINEAR } from './linjer.js';
+    import { markWidth } from './markering.js';
     import { modelLength } from './framsteg.js';
     import { createKabelvy } from './kabelvy.js';
+    import { DISCIPLINES } from './discipliner.js';
     import * as register from '../widgets/shared/register.js';
     import { needsSignIn, signIn, signedInAs, getToken } from '../widgets/shared/entra.js';
     import { searchRows } from '../widgets/shared/streambim.js';
@@ -370,15 +417,32 @@
     const HINT = 'Klicka i ritningen för att gå dit · dra för att panorera · hjul eller nyp för zoom';
 
     const $ = (id) => document.getElementById(id);
-    const say = (t) => ($('status').textContent = t);
+    const EMBED = window.parent !== window; // inne i StreamBIM (widget), se nedan
+    let sayTimer;
+    const say = (t) => {
+      $('status').textContent = t;
+      clearTimeout(sayTimer);
+      if (EMBED) sayTimer = setTimeout(() => ($('status').textContent = ''), 7000); // i widgeten ligger raden över ritningen
+    };
     // Inne i StreamBIM (widget): anslut till StreamBIM runt omkring i stället för att bädda in en egen StreamBIM.
     // Då gäller användarens inloggning och 3D-vy, och ingen ny flik behövs.
-    const EMBED = window.parent !== window;
     if (EMBED) { document.body.classList.add('widget'); $('floor').after($('kabelTool')); }
     const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
     const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== false)); return e; };
     const num = (n) => n.toLocaleString('sv-SE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     $('hint').textContent = HINT;
+
+    let disc = DISCIPLINES.find((d) => d.id === store.get('disciplin')) ?? DISCIPLINES[0]; // El eller Ventilation
+    const kabelViews = {}; // disciplin → dess vy (var sin, med egna val)
+    const sheet = () => `${disc.sheet}-ritning`; // underlaget: en ritning per våning och disciplin
+    const toolName = () => {
+      $('kabelTool').lastChild.textContent = disc.title;
+      $('underLoad').textContent = `Lägg in ${sheet()} (PDF)…`;
+      $('underRemove').textContent = `Ta bort ${sheet()}en`;
+      const [, own, both] = $('underSeg').children;
+      Object.assign(own, { textContent: disc.sheet, title: `${sheet()}en (PDF)` });
+      both.title = `${sheet()}en genomskinlig över StreamBIM:s`;
+    };
 
     let sb = null;        // API mot StreamBIM (StreamBIM.API skrivs över av varje anslutning)
     let widget = null;    // API mot widgeten i lådan
@@ -527,7 +591,9 @@
       const r = planEl.getBoundingClientRect(), pr = $('kabelpanel').getBoundingClientRect(), pad = 30;
       const side = r.width > 760; // brett: panelen till vänster; smalt: panelen överst
       const left = side ? pr.width + 20 : 0, top = side ? 0 : Math.min(pr.height + 10, r.height * 0.5); // en hög panel får inte trycka ihop ritningen
-      const w = Math.max(x1 - x0, 1), hh = Math.max(y1 - y0, 1);
+      const min = 12 / (metersPerPx() * view.zoom); // minst 12 meter i bild, så att en ensam apparat visas med sin omgivning
+      const w = Math.max(x1 - x0, min), hh = Math.max(y1 - y0, min);
+      x0 -= (w - (x1 - x0)) / 2; y0 -= (hh - (y1 - y0)) / 2;
       view.zoom = Math.min(8, Math.max(0.05, Math.min((r.width - left - 2 * pad) / w, (r.height - top - 2 * pad) / hh)));
       view.x = left + (r.width - left - w * view.zoom) / 2 - x0 * view.zoom;
       view.y = top + (r.height - top - hh * view.zoom) / 2 - y0 * view.zoom;
@@ -626,6 +692,7 @@
     // EL-ritningen och i StreamBIM:s ritning, två gånger. Avbildningen sida (pt) → värld (m) sparas, så den följer med
     // när StreamBIM:s ritning byts. PDF:en sparas i webbläsarens Cache Storage, kalibreringen i localStorage.
     // ponytail: bara i den här webbläsaren; delas med andra först när backenden tar emot filer.
+    const underId = () => $('floor').value + (disc.id === 'el' ? '' : `-${disc.id}`);
     const UNDER_PX = 4000; // EL-ritningen renderas så här bred (A1 1:50 → ungefär 1 cm per pixel)
     const under = { floor: null, name: null, pdfW: 0, pdfH: 0, s: 1, cal: null, show: store.get('platsvy-underlag-visa') ?? 'el' };
     let picking = null; // kalibrering: { step: 0–4, el: [[pt]], world: [[m]], cal }
@@ -641,7 +708,7 @@
       return c.put(underUrl(floorId), new Response(blob, { headers: { 'content-type': 'application/pdf' } }));
     }
     async function loadUnderlag() {
-      const floorId = $('floor').value;
+      const floorId = underId();
       if (!plan || !projectId) return;
       if (under.floor === floorId) return placeEl();
       const my = ++underSeq;
@@ -654,8 +721,8 @@
         if (my !== underSeq) return;
         if (blob) {
           try { if (!(await renderEl(blob, my))) return; Object.assign(under, { name: meta.name, cal: meta.cal }); }
-          catch (e) { say(`EL-ritningen gick inte att läsa: ${e.message}`); }
-        } else say('EL-ritningen för våningen finns inte längre i webbläsaren. Lägg in den igen.');
+          catch (e) { say(`${sheet()}en gick inte att läsa: ${e.message}`); }
+        } else say(`${sheet()}en för våningen finns inte längre i webbläsaren. Lägg in den igen.`);
       }
       placeEl();
     }
@@ -689,7 +756,7 @@
       return [ex[0] - o[0], ex[1] - o[1], ey[0] - o[0], ey[1] - o[1], o[0], o[1]];
     }
     function placeEl() {
-      const has = !!(plan && under.pdfW && under.floor === $('floor').value);
+      const has = !!(plan && under.pdfW && under.floor === underId());
       const mode = !has ? 'sb' : picking ? (picking.step === 4 ? 'both' : picking.step % 2 ? 'sb' : 'el') : under.show;
       $('el').hidden = mode === 'sb';
       $('stage').classList.toggle('show-el', mode === 'el');
@@ -697,9 +764,9 @@
       if (has) $('el').style.transform = `matrix(${elMatrix().join(',')})`;
       $('underSeg').hidden = !has || !!picking;
       for (const b of $('underSeg').querySelectorAll('button')) b.ariaPressed = String(b.dataset.show === under.show);
-      $('underName').textContent = has ? `${under.name}${under.cal ? '' : ' · inte kalibrerad'}` : 'Ingen EL-ritning för våningen';
+      $('underName').textContent = has ? `${under.name}${under.cal ? '' : ' · inte kalibrerad'}` : `Ingen ${sheet()} för våningen`;
       $('underCal').hidden = $('underRemove').hidden = !has;
-      $('underMenuBtn').textContent = has && !under.cal ? 'EL-ritning (ej kalibrerad)' : 'EL-ritning';
+      $('underMenuBtn').textContent = has && !under.cal ? `${sheet()} (ej kalibrerad)` : `${sheet()}`;
       drawCalPts();
       calUi();
     }
@@ -713,12 +780,12 @@
       svg.replaceChildren(...picking.el.map(([x, y]) => dot([a * x * s + c * y * s + e, b * x * s + d * y * s + f], 'el')),
         ...picking.world.map(([X, Y]) => { const [u, v] = plan.toPlan(X, Y); return dot([u * plan.w, v * plan.h], 'sb'); }));
     }
-    const CAL_TEXT = [
-      '<b>1 av 4</b> · Zooma in och tryck på en tydlig punkt i EL-ritningen, till exempel en axelkorsning eller ett pelarhörn.',
+    const calTexts = () => [
+      `<b>1 av 4</b> · Zooma in och tryck på en tydlig punkt i ${sheet()}en, till exempel en axelkorsning eller ett pelarhörn.`,
       '<b>2 av 4</b> · Tryck på <b>samma punkt</b> i StreamBIM-ritningen.',
-      '<b>3 av 4</b> · Tryck på en andra punkt i EL-ritningen, gärna långt från den första.',
+      `<b>3 av 4</b> · Tryck på en andra punkt i ${sheet()}en, gärna långt från den första.`,
       '<b>4 av 4</b> · Tryck på samma punkt i StreamBIM-ritningen.',
-      '<b>Klart.</b> EL-ritningen ligger genomskinlig över StreamBIM-ritningen. Stämmer väggarna? Spara, eller gör om.',
+      `<b>Klart.</b> ${sheet()}en ligger genomskinlig över StreamBIM-ritningen. Stämmer väggarna? Spara, eller gör om.`,
     ];
     function calUi() {
       $('calbar').hidden = !picking;
@@ -726,7 +793,7 @@
       if (picking && calUi.hint == null) { calUi.hint = $('hint').textContent; $('hint').textContent = 'Tryck för att välja punkt · dra för att panorera · hjul eller nyp för zoom'; }
       if (!picking && calUi.hint != null) { $('hint').textContent = calUi.hint; calUi.hint = null; }
       if (!picking) return;
-      $('calText').innerHTML = CAL_TEXT[picking.step];
+      $('calText').innerHTML = calTexts()[picking.step];
       $('calSave').hidden = $('calRedo').hidden = picking.step !== 4;
     }
     function startCal() {
@@ -763,7 +830,7 @@
       under.show = 'el';
       store.set('platsvy-underlag-visa', 'el');
       placeEl();
-      say(`EL-ritningen är kalibrerad för ${floorName()}.`);
+      say(`${sheet()}en är kalibrerad för ${floorName()}.`);
     };
     for (const b of $('underSeg').querySelectorAll('button')) b.onclick = () => { under.show = b.dataset.show; store.set('platsvy-underlag-visa', under.show); placeEl(); };
     $('underMenuBtn').onclick = () => { const open = $('underMenu').hidden; $('underMenu').hidden = !open; $('underMenuBtn').ariaExpanded = String(open); };
@@ -771,7 +838,7 @@
     $('underCal').onclick = () => startCal();
     $('underRemove').onclick = async () => {
       $('underMenu').hidden = true;
-      if (!confirm(`Ta bort EL-ritningen för ${floorName()}?`)) return;
+      if (!confirm(`Ta bort ${sheet()}en för ${floorName()}?`)) return;
       await underBlob(under.floor, null).catch(() => {});
       setUnderMeta(under.floor, null);
       under.floor = null;
@@ -781,7 +848,7 @@
       const file = $('underFile').files[0];
       $('underFile').value = '';
       if (!file || !plan) return;
-      const floorId = $('floor').value;
+      const floorId = underId();
       say(`Läser ${file.name}…`);
       try {
         await underBlob(floorId, file);
@@ -790,12 +857,13 @@
         await loadUnderlag();
         say(`${file.name} inlagd för ${floorName()}. Kalibrera den med två punkter.`);
         startCal();
-      } catch (e) { say(`Kunde inte lägga in EL-ritningen: ${e.message}`); }
+      } catch (e) { say(`Kunde inte lägga in ${sheet()}en: ${e.message}`); }
     };
 
     // ---------- märkpennan ----------
-    // Bredd i skärmpixlar: samma på skärmen oavsett zoom, så att den alltid ser ut som en överstrykning.
-    const PEN_PX = 26; // större penna: lättare att träffa med fingret
+    // Pennans bredd i skärmpixlar medan man drar: samma oavsett zoom, så att den går att träffa med (fingret täcker lika mycket).
+    // Det som är markerat följer i stället ritningens storlek (markWidth), annars flyter det ihop när man zoomar ut.
+    const PEN_PX = 26;
     const SMOOTH_PX = 4; // punkter som avviker mindre än så här många skärmpixlar räknas som darr
     const DONE = '#2fe39a';
     const metersPerPx = () => {
@@ -814,15 +882,15 @@
         el.style[tag === 'polyline' ? 'stroke' : 'fill'] = DONE; // inline-stil: vinner över CSS
         return el;
       };
-      const w = PEN_PX / view.zoom;
-      const line = (pts) => svgEl('polyline', { points: pts.map((p) => px(p).join(',')).join(' '), 'stroke-width': w });
-      const dot = (p) => { const [cx, cy] = px(p); return svgEl('circle', { cx, cy, r: w * 0.7 }); };
+      const pen = PEN_PX / view.zoom, w = markWidth(metersPerPx(), PEN_PX, { min: kabelPen?.min }) / view.zoom;
+      const line = (pts, width = w) => svgEl('polyline', { points: pts.map((p) => px(p).join(',')).join(' '), 'stroke-width': width });
+      const dot = (p, r = Math.max(w * 0.7, 10 / view.zoom)) => { const [cx, cy] = px(p); return svgEl('circle', { cx, cy, r }); }; // aldrig mindre än apparatens ring
       // Bara det kabelvyn visar just nu (dess filter); inget när kabelvyn är stängd.
       const marks = (kabelPen?.filter ? floorRegs().filter(kabelPen.filter) : []).flatMap((r) => (r.parts ?? []).map(([, , g, iv = [0, 1]]) => (g.length === 4
         ? line([[g[0] + iv[0] * (g[2] - g[0]), g[1] + iv[0] * (g[3] - g[1])], [g[0] + iv[1] * (g[2] - g[0]), g[1] + iv[1] * (g[3] - g[1])]])
         : dot(g))));
       const live = stroke?.pts;
-      svg.replaceChildren(...marks, ...(live?.length ? [live.length === 1 ? dot(live[0]) : line(live)] : []));
+      svg.replaceChildren(...marks, ...(live?.length ? [live.length === 1 ? dot(live[0], pen * 0.7) : line(live, pen)] : []));
     }
     // Punkterna samlas medan man drar (var 3:e skärmpixel) och visas direkt.
     function addStrokePoint(e) {
@@ -880,8 +948,10 @@
     function shapesOf(rows, header, kind) {
       const objs = uniq(prepareRows({ header, rows }).filter((o) => hasBox(o.p)));
       if (!LINEAR.test(kind)) return objs.map((o) => ({ p: o.p, key: keyOf(o), z: o.p.MinZ, len: 1, point: [(o.p.MinX + o.p.MaxX) / 2, (o.p.MinY + o.p.MaxY) / 2] }));
-      const lines = linesOf(objs.map(({ p }) => ({ x0: p.MinX, y0: p.MinY, x1: p.MaxX, y1: p.MaxY, w: widthOf(p) })));
-      return objs.map((o, i) => ({ p: o.p, key: keyOf(o), z: o.p.MinZ, len: modelLength([o]), line: lines[i] }));
+      // Kanaler: diametern eller bredden, och längden, ger läget exakt (linjer.js). w följer med, så att de ritas i rätt bredd.
+      const duct = kind === 'Duct segment', wide = (p) => (duct && Number(p['BIP~Diameter'])) || widthOf(p);
+      const lines = linesOf(objs.map((o) => { const { p } = o; return { x0: p.MinX, y0: p.MinY, x1: p.MaxX, y1: p.MaxY, w: wide(p), ...(duct && { len: modelLength([o]), dz: p.MaxZ - p.MinZ }) }; }));
+      return objs.map((o, i) => ({ p: o.p, key: keyOf(o), z: o.p.MinZ, len: modelLength([o]), line: lines[i], ...(duct && { w: wide(o.p) }) }));
     }
 
     // ---------- kabelvyn (app/kabelvy.js) ----------
@@ -892,6 +962,7 @@
       buildingId: async () => (buildingId ??= await sb.getBuildingId()),
       searchRows: (filter, opts) => searchRows(sb, filter, opts),
       shapesOf, floorName, fitToShapes,
+      gotoFloor: (name) => { const f = floors.find((x) => x.name === name); if (f) sb.gotoFloor(f.id); return !!f; },
       regs: () => floorRegs(),
       planReady: () => !!plan,
       planSize: () => ({ w: plan.w, hgt: plan.h }),
@@ -905,18 +976,26 @@
         await loadRegs();
       },
       remove: async (id) => { await register.remove(projectId, id); await loadRegs(); },
-      undo: async () => {
-        const last = floorRegs().filter((r) => !!r.central).at(-1);
+      undo: async (names, gr) => {
+        const last = floorRegs().filter((r) => !!r.central && names[r.type]).at(-1);
         if (!last) return say('Inget att ångra.');
         // En avbockning i bulk (lasso, Alla i rummet, Alla dragna grupper) sparas som flera registreringar med samma batch.
         const all = last.batch ? floorRegs().filter((r) => r.batch === last.batch) : [last];
         for (const r of all) await register.remove(projectId, r.id);
         await loadRegs();
-        const what = { Kabeldragning: 'dragen kabel', Montage: 'montage', Inkoppling: 'inkoppling', Kontroll: 'kontroll' }[last.type] ?? last.type;
-        const n = all.reduce((t, r) => t + (r.type === 'Montage' ? r.parts?.length ?? 1 : 1), 0);
-        say([`Ångrat: ${what}${n > 1 ? ` (${n} st)` : ''}${all.length === 1 && last.group ? ` i gr ${last.group}` : ''}`, queueNote()].filter(Boolean).join(' · '));
+        const what = names[last.type];
+        const n = all.reduce((t, r) => t + (r.kind === 'point' ? r.parts?.length ?? 1 : 1), 0);
+        say([`Ångrat: ${what}${n > 1 ? ` (${n} st)` : ''}${all.length === 1 && last.group ? ` i ${gr(last.group)}` : ''}`, queueNote()].filter(Boolean).join(' · '));
       },
       close: () => closeKabel(),
+      discipline: (d) => {
+        kabel?.hide();
+        disc = d;
+        store.set('disciplin', d.id);
+        toolName();
+        loadUnderlag();
+        openKabel();
+      },
       // StreamBIM:s REST-API (JSON:API) som den inloggade användaren, via widget-API:t. makeApiRequest löser bara
       // vid HTTP 200; andra svar blir ett fel som inte går att skicka tillbaka (DataCloneError), därav det allmänna felet.
       api: async (path, { method = 'GET', body } = {}) => {
@@ -950,15 +1029,16 @@
       $('kabelpanel').hidden = true;
       $('hint').textContent = HINT;
     }
-    $('kabelTool').onclick = () => {
-      if (kabel?.open) return closeKabel();
-      kabel ??= createKabelvy(kabelCtx);
+    toolName();
+    $('kabelTool').onclick = () => (kabel?.open ? closeKabel() : openKabel());
+    function openKabel() {
+      kabel = kabelViews[disc.id] ??= createKabelvy(kabelCtx, disc);
       $('kabelTool').ariaPressed = 'true';
       $('kabelpanel').hidden = false;
-      $('hint').textContent = 'Välj central och grupp · dra längs kabeln som är dragen · tryck på en apparat när den är monterad';
+      $('hint').textContent = `Välj ${disc.W.top} och ${disc.W.group} · dra längs det som är klart · tryck på ${disc.W.dev === 'don' ? 'ett don' : 'en apparat'} när ${disc.W.dev === 'don' ? 'det' : 'den'} är monterad`;
       if ($('views').dataset.mode === '3d') setMode('split');
       kabel.show();
-    };
+    }
 
     // ---------- visningsläge ----------
     function setMode(mode) {
@@ -1013,6 +1093,7 @@
     // ---------- StreamBIM ----------
     const callbacks = {
       beforeInit: () => {}, // StreamBIM anropar den vid start (TypeError i konsolen om den saknas)
+      didExpand: () => {}, didContract: () => {}, // widgeten görs stor eller liten; ritningen anpassas av ResizeObserver
       pickedObject: async (r) => {
         if (EMBED) { picked = r?.guid && r.point ? worldOf(r.point) : null; return drawHere(); } // StreamBIM visar objektet själv
         // Inbäddad StreamBIM markerar inte klickade objekt själv. deHighlightAllObjects svarar aldrig
@@ -1044,7 +1125,10 @@
 
     async function startWidget() {
       // StreamBIM:s server (för REST-API:t) = sidan som bäddar in widgeten.
-      try { sbOrigin = new URL(location.ancestorOrigins?.[0] || document.referrer).origin; } catch { /* standard */ }
+      try {
+        const parent = new URL(location.ancestorOrigins?.[0] || document.referrer);
+        if (parent.hostname !== 'localhost') sbOrigin = parent.origin; // i bryggan (localhost) ligger StreamBIM på standardadressen
+      } catch { /* standard */ }
       say('Ansluter till StreamBIM…');
       await StreamBIM.connectToParent(window.parent, callbacks);
       sb = StreamBIM.API;
