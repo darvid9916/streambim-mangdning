@@ -127,7 +127,8 @@ export function createKabelvy(ctx, D) {
   // { done, total, share }: share är 0–1, eller null när steget inte gäller gruppen på våningen.
   function progress(g, x) {
     const [done, total] = x.kind === 'line' ? [markedLen(g, x), lenOf(g, x)] : x.kind === 'points' ? [mounted(g), g.devices.length] : applies(g, x) ? [Number(stepDone(g, x)), 1] : [0, 0];
-    return { done, total, share: partShare(done, total, x.kind === 'line' ? 0.02 : 0) };
+    const share = partShare(done, total, x.kind === 'line' ? 0.02 : 0);
+    return { done: share === 1 ? total : done, total, share }; // klart är 100 %, även när de sista centimetrarna inte är markerade
   }
   const stepsOf = (g) => Object.fromEntries(STEPS.map((x) => [x.id, progress(g, x).share]));
   const groupShare = (g) => shareOf(stepsOf(g));
@@ -271,7 +272,7 @@ export function createKabelvy(ctx, D) {
       h('div', { className: 'kv-sub', textContent: D.cap(W.groups) }),
       h('ul', { className: 'kv-list' }, ...groups.map((g) => {
         const done = groupDone(g);
-        const parts = [D.groupInfo(g), g.len > 0 ? `${num(markedLen(g, LINE))} av ${num(g.len)} m` : `inga ${W.lines} på våningen`, g.devices.length ? `${mounted(g)}/${g.devices.length} ${W.short}` : `inga ${W.devs}`, checklistText(g)].filter(Boolean);
+        const parts = [D.groupInfo(g), g.len > 0 ? `${num(progress(g, LINE).done)} av ${num(g.len)} m` : `inga ${W.lines} på våningen`, g.devices.length ? `${mounted(g)}/${g.devices.length} ${W.short}` : `inga ${W.devs}`, checklistText(g)].filter(Boolean);
         return h('li', { className: done ? 'done' : '', onclick: () => open(c.id, g.id) },
           h('span', { className: 'kv-sw', style: `background:${colorOfGroup(c, g)}` }),
           h('span', { className: 'kv-name', textContent: D.gr(g.id) }),
@@ -875,7 +876,7 @@ export function createKabelvy(ctx, D) {
     if (added < 0.005) return ctx.say(`Redan markerat som ${x.done} i ${D.gr(g.id)}.`);
     await ctx.save({ kind: 'line', type: x.type, unit: 'm', points, parts, central: g.central, group: g.id, system: g.system });
     if (progress(g, x).share === 1) st.step = st.cable = null; // steget klart: rutan går vidare till nästa
-    after(`${x.title}, ${D.gr(g.id)}: +${num(added)} m (${num(markedLen(g, x))} av ${num(lenOf(g, x))} m)`, [g]);
+    after(`${x.title}, ${D.gr(g.id)}: +${num(added)} m (${num(progress(g, x).done)} av ${num(lenOf(g, x))} m)`, [g]);
   }
   const wholeParts = (segs, x) => segs.filter((s) => !x.item || x.item(s.p)).map((s) => [s.key, Math.round((s.len ?? 0) * 1000) / 1000, [...s.line[0], ...s.line[1]], [0, 1]]);
   async function allDrawn(g, x) { st.step = x.id; await commitCables(g, x, [g.cables[0]?.line[0] ?? [0, 0]], wholeParts(g.cables, x)); draw(); }
@@ -883,7 +884,9 @@ export function createKabelvy(ctx, D) {
   async function cableDrawn(g, cab, i, x) {
     const chosen = st.cable != null;
     st.step = x.id; // stanna i steget tills det är klart
-    await commitCables(g, x, [cab.segs[0]?.line[0] ?? [0, 0]], wholeParts(cab.segs, x));
+    // Sista kabeln: ta även stumparna (under 0,5 m) som splitCables inte räknar som kablar, så att alla meter kommer med.
+    const last = cablesOf(g).every((y) => y === cab || (cableDone(g, y, x) ?? 1) === 1), inCable = new Set(cablesOf(g).flatMap((y) => y.segs)), stumps = g.cables.filter((y) => !inCable.has(y));
+    await commitCables(g, x, [cab.segs[0]?.line[0] ?? [0, 0]], wholeParts(last ? [...cab.segs, ...stumps] : cab.segs, x));
     const next = cablesOf(g).findIndex((y, k) => k > i && (cableDone(g, y, x) ?? 1) < 1);
     st.cable = chosen && next >= 0 ? next : null;
     render();
