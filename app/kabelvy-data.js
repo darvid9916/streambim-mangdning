@@ -45,6 +45,82 @@ export function splitBySize(cables) {
   return [...by].map(([name, segs]) => ({ name, segs, len: segs.reduce((t, s) => t + (s.len ?? 0), 0), ends: [], home: false })).sort((a, b) => area(b.name) - area(a.name));
 }
 
+// Kanaldelarna (böjar, T-stycken, övergångar) har bara en låda i StreamBIM. De ritas som ben från kanalernas ändar i lådan
+// till punkten där kanalernas riktningar möts. Delar som sitter direkt på varandra binds ihop med ett ben mellan sig.
+// Skarvar utan kanaldel i modellen (testprojektet: glapp på upp till en halvmeter) överbryggas när en annan kanal ligger
+// rakt fram, inom gap meter från änden.
+// Svar: [{ line, w, keys }], där keys är kanalerna som benet hör till: det är klart när de är klara.
+// ponytail: alla delar prövas mot systemets alla kanaler (hundratals × hundratals); rutnät om det blir segt.
+export function jointsOf(ducts, fittings, { pad = 0.08, gap = 0.6 } = {}) {
+  const ends = ducts.flatMap((d) => { const [a, b] = endsOf(d); return [{ e: a, d, from: b }, { e: b, d, from: a }]; }), out = [], joined = new Set();
+  const nodes = fittings.map((x) => {
+    const b = boxOf(x.p), at = ends.filter(({ e }) => inBox(e, b, pad));
+    at.forEach((y) => joined.add(y));
+    // Minsta kvadrat: punkten närmast alla axlar. En lodrät kanal är en punkt i planen.
+    let a = 0, c = 0, d = 0, px = 0, py = 0;
+    for (const { e, d: duct } of at) {
+      const [p, q] = duct.line, L = Math.hypot(q[0] - p[0], q[1] - p[1]), [ux, uy] = L > 0.02 ? [(q[0] - p[0]) / L, (q[1] - p[1]) / L] : [0, 0];
+      const m = [1 - ux * ux, -ux * uy, 1 - uy * uy];
+      a += m[0]; c += m[1]; d += m[2]; px += m[0] * e[0] + m[1] * e[1]; py += m[1] * e[0] + m[2] * e[1];
+    }
+    const det = a * d - c * c, mid = at.length > 1 ? [0, 1].map((i) => at.reduce((t, y) => t + y.e[i], 0) / at.length) : [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2];
+    let pt = at.length > 1 && det > 0.02 ? [(d * px - c * py) / det, (a * py - c * px) / det] : mid;
+    pt = [Math.max(b[0], Math.min(b[3], pt[0])), Math.max(b[1], Math.min(b[4], pt[1]))];
+    for (const { e, d: duct } of at) if (Math.hypot(e[0] - pt[0], e[1] - pt[1]) > 0.01) out.push({ line: [[e[0], e[1]], pt], w: duct.w ?? 0, keys: [duct.key] });
+    return { b, pt, at, w: Math.max(0, ...at.map((y) => y.d.w ?? 0)) };
+  });
+  const touch = (p, q) => [0, 1, 2].every((i) => p[i] <= q[i + 3] + 0.03 && q[i] <= p[i + 3] + 0.03);
+  nodes.forEach((n, i) => nodes.slice(i + 1).forEach((m) => {
+    if (!touch(n.b, m.b) || Math.hypot(n.pt[0] - m.pt[0], n.pt[1] - m.pt[1]) < 0.01) return;
+    const w = Math.min(...[n.w, m.w].filter(Boolean)), keys = [...new Set([...n.at, ...m.at].map((y) => y.d.key))];
+    if (keys.length && Number.isFinite(w)) out.push({ line: [n.pt, m.pt], w, keys });
+  }));
+  for (const end of ends) {
+    const { e, d, from } = end, L = Math.hypot(e[0] - from[0], e[1] - from[1]);
+    if (joined.has(end) || L < 0.02) continue;
+    const u = [(e[0] - from[0]) / L, (e[1] - from[1]) / L];
+    let best = null;
+    for (const t of ducts) {
+      if (t === d || t.p.MinZ - e[2] > 0.3 || e[2] - t.p.MaxZ > 0.3) continue;
+      const [a, b] = t.line, vx = b[0] - a[0], vy = b[1] - a[1], T = Math.hypot(vx, vy) || 1e-9;
+      const k = Math.max(0, Math.min(1, ((e[0] - a[0]) * vx + (e[1] - a[1]) * vy) / (T * T))), q = [a[0] + k * vx, a[1] + k * vy];
+      const dist = Math.hypot(q[0] - e[0], q[1] - e[1]), along = Math.abs((vx * u[0] + vy * u[1]) / T) > 0.9;
+      const reach = along ? dist : dist - (t.w ?? 0) / 2; // in i sidan på en stamkanal: bara fram till kanten
+      if (dist < 0.02 || reach > gap || (q[0] - e[0]) * u[0] + (q[1] - e[1]) * u[1] < 0.95 * dist) continue;
+      if (!best || reach < best) { best = reach; end.to = [e[0] + (u[0] * Math.max(0, reach)), e[1] + (u[1] * Math.max(0, reach))]; }
+    }
+    if (best > 0.01) out.push({ line: [[e[0], e[1]], end.to], w: d.w ?? 0, keys: [d.key] });
+  }
+  return out;
+}
+
+// Långa kanaler är en enda bit i modellen (testprojektet: över 20 m). De delas där andra kanaler ansluter från sidan, så att
+// ett tryck tar sträckan mellan två avstick. Korta kanaler (under short) delas inte.
+// Svar: [0, t1, …, 1] längs kanalen.
+export function cutsOf(s, ducts, { short = 3, gap = 0.6, min = 0.8 } = {}) {
+  const [a, b] = s.line, L = Math.hypot(b[0] - a[0], b[1] - a[1]), ts = [];
+  if (L <= short) return [0, 1];
+  const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], half = (s.w ?? 0) / 2;
+  for (const t of ducts) {
+    if (t === s || t.p.MinZ > s.p.MaxZ + 0.3 || t.p.MaxZ < s.p.MinZ - 0.3) continue;
+    const [p, q] = t.line, T = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (T > 0.02 && Math.abs(((q[0] - p[0]) * u[0] + (q[1] - p[1]) * u[1]) / T) > 0.9) continue; // parallell
+    for (const e of t.line) {
+      const x = (e[0] - a[0]) * u[0] + (e[1] - a[1]) * u[1], y = Math.abs((e[1] - a[1]) * u[0] - (e[0] - a[0]) * u[1]);
+      if (y <= half + gap && x > min && x < L - min) ts.push(x);
+    }
+  }
+  const out = [0];
+  for (const x of ts.sort((p, q) => p - q)) if (x - out.at(-1) >= min) out.push(x);
+  return [...out.map((x) => x / L), 1];
+}
+// Tar bort sträckan [t0, t1] ur markeringens delar [[nyckel, längd, läge, [från, till]?], …].
+export const dropInterval = (parts, key, [t0, t1] = [0, 1]) => parts.flatMap((p) => {
+  if (p[0] !== key) return [p];
+  const [a, b] = p[3] ?? [0, 1];
+  return [[a, Math.min(b, t0)], [Math.max(a, t1), b]].filter(([x, y]) => y - x > 0.002).map((iv) => [p[0], p[1], p[2], iv]);
+});
+
 // shapes: Platsvys modellformer ({ p, key, len, line } för kablar, { p, key, point } för apparater).
 // Svar: Map system → Map central → { id, system, groups: Map grupp → { id, central, system, cables, devices, len, types } }.
 // K: hur objekten grupperas (EL_KEYS, eller ventilationens i app/discipliner.js).
@@ -285,6 +361,8 @@ export const groupsByGroup = (groupBy) => /^(BIP|_EL_Prod)~Grupp(~\w+)?$/.test(g
 // alternativ skulle checklistans rader blanda flera centraler eller våningar.
 export const searchesFor = (rules, keys, value) => Array.isArray(rules) && rules.length > 0 && rules.every((and) =>
   and.some((r) => keys.includes(r.propKey) && String(r.propValue) === String(value) && (!r.operator || r.operator === '=')));
+// Pekar sökningen ut ett enda värde alls? Annars är den för bred: "börjar med", eller flera alternativ.
+export const exactOn = (rules, keys) => { const v = rules?.[0]?.find?.((r) => keys.includes(r.propKey))?.propValue; return v != null && searchesFor(rules, keys, v); };
 // before och now: gruppens läge i steget före och efter en ändring i Kablar (true, false eller null = gäller inte).
 // Raden bockas i när steget är klart. Den bockas ur bara när just den här ändringen gjorde steget oklart, så att det
 // som någon annan har bockat i (i StreamBIM eller från en annan dator) aldrig rörs.

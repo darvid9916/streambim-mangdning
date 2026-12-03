@@ -4,7 +4,7 @@
 // den som monterad. Framstegen sparas som registreringar (en typ per steg) med central och grupp.
 // Vad som skiljer disciplinerna (objekt, gruppering, steg, ord, checklista) står i app/discipliner.js: argumentet D.
 // I koden heter det central, grupp, kabel och apparat även för ventilation (aggregat, system, dimension och don).
-import { indexCables, sumGroups, placeOf, natural, deviceName, splitCables, splitBySize, cableTypeOf, routeOf, trayFill, uniqTrays, trayName, checkChange, partShare, shareOf, searchAll } from './kabelvy-data.js';
+import { indexCables, sumGroups, placeOf, natural, deviceName, splitCables, splitBySize, jointsOf, cutsOf, dropInterval, cableTypeOf, routeOf, trayFill, uniqTrays, trayName, checkChange, partShare, shareOf, searchAll } from './kabelvy-data.js';
 import { DISCIPLINES, checkStep } from './discipliner.js';
 import { covered, isLoop, inside, distToStroke } from './markering.js';
 import { markedOf, doneParts } from '../widgets/shared/delar.js';
@@ -31,7 +31,7 @@ export function createKabelvy(ctx, D) {
   const fillCache = new Map(); // våning → Promise<fyllnad per stege, fullast först>
   let fills = null; // fyllnaden på våningen när Stegar är öppen
   let bid = null;   // byggnadens id (för sökningarna i 3D)
-  let data = null, error = null, loadSeq = 0;
+  let data = null, error = null, loadSeq = 0, redraw = 0;
 
   // ---------- data ----------
   const inBuilding = (rules) => rules?.map((and) => and.map((r) => ({ buildingId: bid, ...r }))) ?? null;
@@ -43,7 +43,12 @@ export function createKabelvy(ctx, D) {
         const d = await ctx.searchRows({ rules: inBuilding(D.points(floor)) }, { max: 20000, page: 10000, fieldUnion: true });
         const cables = ctx.shapesOf(c.rows, c.header, D.lineKind);
         const devices = ctx.shapesOf(d.rows.filter((r) => r['IFC Type'] !== D.lineKind), d.header, 'Device');
-        return { systems: indexCables(cables, devices, K), cables: cables.length, devices: devices.length, allCables: cables };
+        const systems = indexCables(cables, devices, K);
+        if (D.fittings) {
+          const x = await ctx.searchRows({ rules: inBuilding(D.fittings(floor)) }, { max: 20000, page: 10000, fieldUnion: true });
+          for (const s of ctx.shapesOf(x.rows, x.header, 'Duct fitting')) { const g = systems.get(K.system(s.p))?.get(K.central(s.p))?.groups.get(K.group(s.p)); if (g) (g.fittings ??= []).push(s); }
+        }
+        return { systems, cables: cables.length, devices: devices.length, allCables: cables };
       })().catch((e) => { cache.delete(floor); throw e; }));
     }
     return cache.get(floor);
@@ -586,22 +591,60 @@ export function createKabelvy(ctx, D) {
     svg.setAttribute('width', w);
     svg.setAttribute('height', hgt);
     const els = [], shown = [];
-    // Kanaler (s.w) ritas i sin verkliga bredd, men aldrig smalare än en kabellinje.
+    const g = searching() ? null : group(), c = searching() ? null : central(), pen = penStep(g);
+    // Det som är klart: apparater fylls med grönt, och kanaler likaså. Kablarnas gröna är märkpennans streck (shownMarks).
+    const okDev = doneParts(ctx.regs(), POINTS.type), okDuct = D.whole ? doneParts(ctx.regs(), pen.type) : null;
     const [p0, p1] = [[0, 0], [1, 0]].map(ctx.toPx), pxPerM = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
-    const line = (s, color, cls) => { const [a, b] = s.line.map(ctx.toPx); els.push(el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: s.w ? `${cls} kv-duct` : cls }, { stroke: color, ...(s.w && { strokeWidth: `max(calc(var(--mw, 3) * 1.2px), ${(s.w * pxPerM).toFixed(1)}px)` }) })); shown.push(s); };
-    const ring = (s, color, cls) => { const [cx, cy] = ctx.toPx(s.point); els.push(el('circle', { cx, cy, class: cls }, { stroke: color })); shown.push(s); };
+    // Kanaler ritas som på en ventilationsritning: en kontur i verklig bredd med fyllning. Alla konturer ligger under alla
+    // fyllningar, så att kanaler och böjar smälter ihop. min: minsta bredd på skärmen (i --mw).
+    const layers = { dim: [[], []], on: [[], []], ok: [[], []] };
+    const pipe = (pts, w, color, state, min, round) => {
+      const W1 = `max(calc(var(--mw, 3) * ${min}px), ${(w * pxPerM).toFixed(1)}px)`, [a, b] = pts.map(ctx.toPx);
+      const at = { x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, cls = `kv-pipe${round ? ' kv-round' : ''}${state === 'ok' ? ' kv-ok' : ''}`;
+      const fill = el('line', { ...at, class: `${cls} kv-fill` }, { strokeWidth: `calc(${W1} - var(--mw, 3) * 0.9px)`, ...(state !== 'ok' && { stroke: `color-mix(in srgb, ${color} 28%, #fff)` }) });
+      layers[state][0].push(el('line', { ...at, class: cls }, { strokeWidth: W1, ...(state !== 'ok' && { stroke: color }) }));
+      layers[state][1].push(fill);
+    };
+    const isOk = (k) => { const d = okDuct.get(k); return !!d && d.q >= d.len * 0.98; };
+    const atT = (s, t) => [0, 1].map((i) => s.line[0][i] + t * (s.line[1][i] - s.line[0][i]));
+    const endOk = (s, [p, q]) => { const iv = okDuct.get(s.key)?.iv; if (!iv) return false; const d = (e) => Math.min(Math.hypot(e[0] - p[0], e[1] - p[1]), Math.hypot(e[0] - q[0], e[1] - q[1])), t = d(s.line[0]) <= d(s.line[1]) ? 0 : 1; return iv.some(([x, y]) => x <= t + 0.005 && y >= t - 0.005); };
+    // Systemets kanaler med böjarna emellan. dim(s): nedtonade (andra dimensioner, eller kanaler som inte ska isoleras).
+    const network = (x, color, min, dim = () => false) => {
+      const byKey = new Map(x.cables.map((s) => [s.key, s]));
+      for (const j of (x.joints ??= jointsOf(x.cables, x.fittings ?? []))) pipe(j.line, j.w, color, j.keys.every((k) => dim(byKey.get(k))) ? 'dim' : j.keys.every((k) => endOk(byKey.get(k), j.line)) ? 'ok' : 'on', min, true);
+      for (const s of x.cables) {
+        const off = dim(s), ok = !off && isOk(s.key);
+        pipe(s.line, s.w, color, off ? 'dim' : ok ? 'ok' : 'on', min);
+        // Delvis klara kanaler: bara den delen är grön.
+        if (!off && !ok) for (const [t0, t1] of okDuct.get(s.key)?.iv ?? []) pipe([atT(s, t0), atT(s, t1)], s.w, color, 'ok', min);
+        shown.push(s);
+      }
+    };
+    // I översikterna blir alla kablar i samma färg en form: tusentals linjer för sig gjorde zoomen seg.
+    const strands = new Map();
+    const line = (s, color, cls) => {
+      const [a, b] = s.line.map(ctx.toPx);
+      if (cls === 'kv-cable') strands.set(color, `${strands.get(color) ?? ''}M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`);
+      else els.push(el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: cls }, { stroke: color }));
+      shown.push(s);
+    };
+    const route = (s, color, cls) => (s.w != null ? (pipe(s.line, s.w, color, 'on', 1.4), shown.push(s)) : line(s, color, cls));
+    const ring = (s, color, cls) => { const [cx, cy] = ctx.toPx(s.point); els.push(el('circle', { cx, cy, class: okDev.has(s.key) ? `${cls} kv-ok` : cls }, { stroke: color })); shown.push(s); };
+    // I översikterna är apparaterna små prickar som växer när man zoomar in: 15 cm på ritningen, mellan 2 och 7 pixlar.
+    // En form per färg (streck utan längd med runda ändar): tusentals cirklar för sig gjorde zoomen seg.
+    const spots = new Map(), spot = (s, color) => { const k = okDev.has(s.key) ? '#16a34a' : color, [x, y] = ctx.toPx(s.point); spots.set(k, `${spots.get(k) ?? ''}M${x.toFixed(1)} ${y.toFixed(1)}h0`); };
+    const spotLayer = () => [...spots].flatMap(([color, d]) => [['#fff', 0.7], [color, 0]].map(([stroke, more]) => el('path', { d, class: 'kv-spot' }, { stroke, strokeWidth: `calc(min(calc(var(--mw, 3) * 5.6px), max(calc(var(--mw, 3) * 1.8px), ${(0.3 * pxPerM).toFixed(1)}px)) + var(--mw, 3) * ${more}px)` })));
     const label = (segs, text, color, cls = 'kv-label') => {
       const longest = segs.reduce((a, b) => ((b.len ?? 0) > (a?.len ?? 0) ? b : a), null);
       if (!longest) return;
       const [a, b] = longest.line.map(ctx.toPx);
       els.push(el('text', { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, class: cls }, { fill: color }, text));
     };
-    const g = searching() ? null : group(), c = searching() ? null : central();
     let fitTo = shown;
     if (searching()) {
       // Sökträffarna, i centralens färg. Utan sökord: tomt, så att ritningen inte visar något som inte är en träff.
       const r = query() ? findings() : null;
-      for (const x of r ? [...r.centrals, ...r.cables] : []) for (const s of x.shapes) line(s, colorIn(x), 'kv-cable');
+      for (const x of r ? [...r.centrals, ...r.cables] : []) for (const s of x.shapes) route(s, colorIn(x), 'kv-cable');
       for (const x of r?.devices ?? []) for (const s of x.shapes) ring(s, colorIn(x), 'kv-dev');
     } else if (g) {
       // Gruppens kablar med nummer i dragordning; en vald kabel ritas tjockare och de andra tonas ned.
@@ -609,28 +652,41 @@ export function createKabelvy(ctx, D) {
       // Den valda kabelns stegar som ett grått band under kabeln, och en punkt där kabeln lämnar en stege.
       const used = new Set((sel?.route ?? []).flatMap((l) => [...l.used]));
       for (const t of used) line(t, '#5d6570', 'kv-tray');
-      const pen = penStep(g), dim = (s) => (sel ? !inSel.has(s) : pen.item && !pen.item(s.p));
-      for (const s of g.cables) line(s, color, dim(s) ? 'kv-route kv-dim' : sel ? 'kv-route kv-sel' : 'kv-route');
+      const now = pick(stepsOf(g)), dim = (s) => (sel && !inSel.has(s)) || (!!pen.item && !pen.item(s.p));
+      if (D.whole) network(g, color, 2, now.kind === 'points' ? () => true : dim);
+      else for (const s of g.cables) line(s, color, dim(s) ? 'kv-route kv-dim' : sel ? 'kv-route kv-sel' : 'kv-route');
       (sel?.route ?? []).forEach((l, k, r) => { if (l.kind === 'tray' && r[k + 1] && r[k + 1].kind !== 'tray') { const [cx, cy] = ctx.toPx(l.to); els.push(el('circle', { cx, cy, class: 'kv-exit' }, { stroke: color })); } });
-      for (const s of g.devices) ring(s, color, st.hits?.has(s.key) ? 'kv-dev kv-hit' : 'kv-dev');
+      // Ventilation: donen är ringar när steget Don är valt, annars prickar så att de inte skymmer kanalerna.
+      for (const s of g.devices) if (D.whole && now.kind !== 'points' && !st.hits?.has(s.key)) spot(s, color); else ring(s, color, st.hits?.has(s.key) ? 'kv-dev kv-hit' : 'kv-dev');
+      els.push(...spotLayer());
       if (D.id === 'el') label(g.cables, `${D.gr(g.id)} · ${D.groupInfo(g)}`, color);
       // Korta dimensioner får ingen etikett, annars ligger de på varandra.
-      cabs.forEach((cab, i) => (!cab.name || cab.len >= 3 || cab === sel) && label(cab.segs, cab.name ?? String(i + 1), color, cab.name ? 'kv-label' : i === st.cable ? 'kv-num kv-num-sel' : 'kv-num'));
+      cabs.forEach((cab, i) => (!cab.name || (now.kind !== 'points' && (cab.len >= 3 || cab === sel))) && label(cab.segs, cab.name ?? String(i + 1), color, cab.name ? 'kv-label' : i === st.cable ? 'kv-num kv-num-sel' : 'kv-num'));
       const hits = st.hits ? g.devices.filter((d) => st.hits.has(d.key)) : [];
       if (sel) fitTo = sel.segs; else if (hits.length) fitTo = hits;
     } else if (c && st.view === POINTS.id) {
       // Alla centralens apparater, i gruppens färg; ett rum som valts i listan zoomas till.
       const devs = [];
-      for (const x of groupsOf(c)) { const color = colorOfGroup(c, x); for (const s of x.cables) line(s, color, 'kv-cable kv-dim'); for (const d of x.devices) { ring(d, color, 'kv-dev'); devs.push(d); } }
+      for (const x of groupsOf(c)) { const color = colorOfGroup(c, x); if (D.whole) network(x, color, 1.4, () => true); else for (const s of x.cables) line(s, color, 'kv-cable kv-dim'); for (const d of x.devices) { ring(d, color, 'kv-dev'); devs.push(d); } }
       fitTo = st.room ? devs.filter((d) => roomOf(d.p) === st.room) : devs;
     } else if (c) {
-      for (const x of groupsOf(c)) { const color = colorOfGroup(c, x); for (const s of x.cables) line(s, color, 'kv-cable'); label(x.cables, D.gr(x.id), color); }
+      // Prickarna ovanpå alla linjer, och etiketterna överst.
+      const gs = groupsOf(c).map((x) => [x, colorOfGroup(c, x)]);
+      for (const [x, color] of gs) if (D.whole) network(x, color, 1.4); else for (const s of x.cables) line(s, color, 'kv-cable');
+      for (const [x, color] of gs) for (const s of x.devices) spot(s, color);
+      els.push(...spotLayer());
+      for (const [x, color] of gs) label(x.cables, D.gr(x.id), color);
     } else {
-      for (const x of centrals().values()) { const color = colorOfCentral(x.id); for (const gg of x.groups.values()) for (const s of gg.cables) line(s, color, 'kv-cable'); }
+      const gs = [...centrals().values()].flatMap((x) => [...x.groups.values()].map((y) => [y, colorOfCentral(x.id)]));
+      for (const [x, color] of gs) if (D.whole) network(x, color, 1.4); else for (const s of x.cables) line(s, color, 'kv-cable');
+      for (const [x, color] of gs) for (const s of x.devices) spot(s, color);
+      els.push(...spotLayer());
     }
-    svg.replaceChildren(...els);
+    const layer = (cls, ...kids) => { const e = el('g', { class: cls }, {}); e.append(...kids); return e; };
+    svg.replaceChildren(layer('kv-pipes kv-off', ...layers.dim.flat()), layer('kv-pipes', ...layers.on[0], ...layers.ok[0], ...layers.on[1], ...layers.ok[1]), layer('kv-pipes kv-under'),
+      ...[...strands].map(([stroke, d]) => el('path', { d, class: 'kv-cable' }, { stroke })), ...els);
     if (fit && fitTo.length) ctx.fitToShapes(fitTo);
-    ctx.setPen({ color: DONE, min: g ? 12 : 8, filter: shownMarks(), onStroke: g ? onStroke : c && st.view === POINTS.id ? onMountStroke : null });
+    ctx.setPen({ color: DONE, min: g ? 12 : 8, filter: shownMarks(), onStroke: g ? onStroke : c && st.view === POINTS.id ? onMountStroke : null, onMove: g && D.whole ? onMove : null });
     sync3d();
   }
   // 3D-kameran till mitten av det längsta segmentet (eller första apparaten).
@@ -708,7 +764,7 @@ export function createKabelvy(ctx, D) {
   // grupperna på den valda stegen. Annars hängde andra gruppers markeringar kvar i varje vy.
   function shownMarks() {
     const c = central(), g = group(), pen = penStep(searching() ? null : g);
-    const isMark = (r) => !!r.central && (r.type === pen.type || r.type === POINTS.type);
+    const isMark = (r) => !D.whole && !!r.central && r.type === pen.type;
     if (searching()) {
       const r = query() ? findings() : null, keys = new Set(r ? [...r.cables, ...r.devices].map((x) => `${x.central}|${x.group}`) : []), whole = new Set(r?.centrals.map((x) => x.central));
       return (x) => isMark(x) && (whole.has(x.central) || keys.has(`${x.central}|${x.group}`));
@@ -726,6 +782,7 @@ export function createKabelvy(ctx, D) {
   function onStroke({ path, tap, mpp }) {
     const g = group();
     if (!g) return;
+    if (D.whole) return markWhole(g, path, tap, mpp);
     const x = penStep(g), r = (ctx.PEN_PX / 2 + 2) * mpp;
     if (tap) {
       const hit = covered([path[0]], g.devices, Math.max(r, 14 * mpp))[0];
@@ -740,8 +797,77 @@ export function createKabelvy(ctx, D) {
     const sel = cablesOf(g)[st.cable];
     const hits = covered(path, (sel ? sel.segs : g.cables).filter((c) => !x.item || x.item(c.p)), r);
     if (!hits.length) return ctx.say(`${x.title}: inget i ${D.gr(g.id)} under pennan. Dra längs den färgade linjen.`);
-    const r3 = (v) => Math.round(v * 1000) / 1000;
     commitCables(g, x, path, hits.map(({ shape: s, from, to }) => [s.key, r3(s.len ?? 0), [...s.line[0], ...s.line[1]], [r3(from), r3(to)]]));
+  }
+  // ---------- kanaler och don (ventilation) ----------
+  // Steget avgör vad pennan tar: kanaler (Kanal, Isolera) eller don. Pennan tar den del av kanalen den följer, och korta
+  // kanaler hela. En ring tar det som ligger inuti. Ett tryck växlar sträckan mellan två avstick (cutsOf).
+  const R = (mpp) => (ctx.PEN_PX / 2 + 2) * mpp, SHORT_DUCT = 3;
+  const lenXY = (s) => Math.hypot(s.line[1][0] - s.line[0][0], s.line[1][1] - s.line[0][1]);
+  const at = (s, t) => [0, 1].map((i) => s.line[0][i] + t * (s.line[1][i] - s.line[0][i]));
+  const cuts = (g, s) => (s.cuts ??= cutsOf(s, g.cables));
+  const ductsFor = (g, x) => segsOf(g, x).filter((s) => st.cable == null || cablesOf(g)[st.cable].segs.includes(s));
+  // Kanalerna under draget eller i ringen: [{ shape, from, to }]. Ändarna fäster i närmaste avstick inom 0,7 m.
+  function under(g, x, path, mpp) {
+    const list = ductsFor(g, x), snap = (s, t) => { const n = cuts(g, s).reduce((p, q) => (Math.abs(q - t) < Math.abs(p - t) ? q : p)); return Math.abs(n - t) * lenXY(s) < 0.7 ? n : t; };
+    let hits = [];
+    if (isLoop(path, 30 * mpp)) {
+      for (const s of list) {
+        const n = Math.max(2, Math.ceil(lenXY(s) / 0.25)), ts = Array.from({ length: n + 1 }, (_, i) => i / n).filter((t) => inside(at(s, t), path));
+        if (ts.length > n / 2 || (ts.at(-1) - ts[0]) * lenXY(s) > 1) hits.push({ shape: s, from: ts[0], to: ts.at(-1) });
+      }
+    }
+    if (!hits.length) hits = covered(path, list, R(mpp) / 2); // kanalens egen bredd räknas redan
+    return hits.map(({ shape: s, from, to }) => (lenXY(s) <= SHORT_DUCT ? { shape: s, from: 0, to: 1 } : { shape: s, from: snap(s, from), to: snap(s, to) })).filter((y) => y.to > y.from);
+  }
+  // Medan man drar: det som är under pennan blir grönt direkt, så att man ser vad man får med.
+  function onMove(path, mpp) {
+    const box = ctx.svg.querySelector('.kv-under'), g = group(), x = g && pick(stepsOf(g));
+    if (!box) return;
+    const [p, q] = [[0, 0], [1, 0]].map(ctx.toPx), k = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    box.replaceChildren(...(x?.kind === 'line' && path.length > 1 ? under(g, x, path, mpp) : []).map(({ shape: s, from, to }) => {
+      const [a, b] = [at(s, from), at(s, to)].map(ctx.toPx);
+      return el('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: 'kv-pipe kv-live' }, { strokeWidth: `max(calc(var(--mw, 3) * 2px), ${((s.w ?? 0) * k).toFixed(1)}px)` });
+    }));
+  }
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const partOf = (s, from, to) => [s.key, r3(s.len ?? 0), [...s.line[0], ...s.line[1]], [r3(from), r3(to)]];
+  function markWhole(g, path, tap, mpp) {
+    const x = pick(stepsOf(g));
+    if (x.kind === 'once') return ctx.say('Välj steget Kanal, Isolera eller Don för att markera i ritningen.');
+    if (tap) {
+      const duct = x.kind === 'line' && nearest(path[0], ductsFor(g, x), 14 * mpp);
+      if (duct) return toggleDuct(g, x, duct, path[0]);
+      const don = covered([path[0]], g.devices, 14 * mpp)[0]?.shape;
+      return don ? toggleMount(g, don) : ctx.say(x.kind === 'points' ? 'Tryck på ett don, dra över flera eller ring in dem.' : `${x.title}: tryck på en kanal, dra längs flera eller ring in dem.`);
+    }
+    if (x.kind === 'points') {
+      const inn = isLoop(path, 30 * mpp) ? g.devices.filter((d) => inside(d.point, path)) : [], list = inn.length ? inn : covered(path, g.devices, R(mpp)).map((y) => y.shape);
+      return list.length ? mountMany(list.map((d) => ({ g, d }))) : ctx.say(`Inga don i ${D.gr(g.id)} under pennan.`);
+    }
+    const hits = under(g, x, path, mpp);
+    return hits.length ? commitCables(g, x, path, hits.map((y) => partOf(y.shape, y.from, y.to))) : ctx.say(`${x.title}: inget i ${D.gr(g.id)} under pennan.`);
+  }
+  // Kanalen under fingret: den vars kant ligger närmast, och den smalaste av flera (en stickkanal över en stamkanal).
+  function nearest(p, list, slack) {
+    return list.map((s) => ({ s, d: Math.max(0, distToStroke(p, s.line) - (s.w ?? 0) / 2) })).filter((x) => x.d <= slack).sort((a, b) => a.d - b.d || (a.s.w ?? 0) - (b.s.w ?? 0))[0]?.s;
+  }
+  async function toggleDuct(g, x, s, p) {
+    const L = lenXY(s) || 1, t = Math.max(0, Math.min(1, ((p[0] - s.line[0][0]) * (s.line[1][0] - s.line[0][0]) + (p[1] - s.line[0][1]) * (s.line[1][1] - s.line[0][1])) / (L * L)));
+    const c = cuts(g, s), i = Math.min(c.length - 2, c.findLastIndex((y) => y <= t)), [t0, t1] = [c[i], c[i + 1]];
+    const iv = doneParts(regsOf(g.central, g.id), x.type).get(s.key)?.iv ?? [];
+    if (!iv.some(([a, b]) => t >= a - 0.002 && t <= b + 0.002)) return commitCables(g, x, [at(s, (t0 + t1) / 2)], [partOf(s, t0, t1)]);
+    const before = states([g]);
+    await dropPart(g, x.type, s.key, [t0, t1]);
+    after(`Ångrat: ${x.undo}, ${K.type(s.p) ?? ''} ${num((s.len ?? 0) * (t1 - t0))} m (${D.gr(g.id)})`, [g], before);
+  }
+  // Tar bort en del ur registreringarna. En markering av flera har flera delar: den tas bort och resten sparas igen.
+  async function dropPart(g, type, k, iv) {
+    for (const r of regsOf(g.central, g.id).filter((y) => y.type === type && y.parts?.some((p) => p[0] === k))) {
+      await ctx.remove(r.id);
+      const rest = dropInterval(r.parts, k, iv);
+      if (rest.length) await ctx.save({ kind: r.kind, type, unit: r.unit, points: r.kind === 'point' ? rest.map((p) => p[2]) : r.points, parts: rest, central: r.central, group: r.group, system: r.system, batch: r.batch });
+    }
   }
   async function commitCables(g, x, points, parts) {
     const before = markedOf(regsOf(g.central, g.id), x.type);
@@ -815,14 +941,8 @@ export function createKabelvy(ctx, D) {
   }
   async function toggleMount(g, dev) {
     const before = states([g]);
-    const list = regsOf(g.central, g.id).filter((r) => r.type === POINTS.type && r.parts?.some((p) => p[0] === dev.key));
-    if (list.length) {
-      // En avbockning i bulk har flera apparater: ta bort den och spara resten igen.
-      for (const r of list) {
-        await ctx.remove(r.id);
-        const rest = r.parts.filter((p) => p[0] !== dev.key);
-        if (rest.length) await ctx.save({ kind: 'point', type: POINTS.type, unit: 'st', points: rest.map((p) => p[2]), parts: rest, central: r.central, group: r.group, system: r.system, batch: r.batch });
-      }
+    if (mountedKeys(g.central, g.id).has(dev.key)) {
+      await dropPart(g, POINTS.type, dev.key);
       return after(`Ej monterad: ${K.name(dev.p)} (${D.gr(g.id)})`, [g], before);
     }
     await ctx.save({ kind: 'point', type: POINTS.type, unit: 'st', points: [dev.point], parts: [[dev.key, 1, dev.point]], central: g.central, group: g.id, system: g.system });
@@ -850,7 +970,7 @@ export function createKabelvy(ctx, D) {
   // Skrivningen kräver exakt de fält som StreamBIM:s egen app skickar, annars ignoreras statusen (provat 2026-12-01).
   // ponytail: en sida instanser (1 000); bläddra när en central har fler än 250 grupper.
   const DONE_ID = '3000', OPEN_ID = '2000', CL_FRESH = 15000; // ms: läses om när en central eller grupp öppnas efter det
-  const clCache = new Map(); // central eller våning (scope) → { at, promise, loaded, value, error }; value: null (ingen checklista) | { wrong, by } (fel gruppering) | { id, name, items, rows }
+  const clCache = new Map(); // central eller våning (scope) → { at, promise, loaded, value, error }; value: null (ingen checklista) | { wrong, by | search } (fel gruppering eller för bred sökning) | { id, name, items, rows }
   const ticked = (inst) => inst?.relationships.status.data?.id === DONE_ID;
   const scopeOf = (centralId) => D.checklist.scope(centralId, st.floor);
   async function readChecklist(scope) {
@@ -873,6 +993,11 @@ export function createKabelvy(ctx, D) {
     // Rätt sökning men fel gruppering är det vanligaste felet: säg det, i stället för att checklistan saknas.
     // ponytail: prövar de 20 första, en fråga var.
     for (const c of list.filter((x) => !right(x)).slice(0, 20)) if (await fits(c)) return { wrong: c.attributes.name, by: String(c.attributes['group-by'] ?? 'typ').split('~').slice(0, 2).join(' ') };
+    // Rätt gruppering men en sökning som inte pekar ut en enda central (eller våning), till exempel "börjar med" eller "eller".
+    for (const c of list.filter(right)) {
+      const qid = c.relationships['ifc-query']?.data?.id, rules = qid && (await ctx.api(`ifc-queries/${qid}`)).data.attributes.rules;
+      if (!D.checklist.single(rules)) return { wrong: c.attributes.name, search: true };
+    }
     return null;
   }
   // Läser checklistan. Under omläsning visas det förra. Ett fel visas i panelen och läses om först på begäran.
@@ -935,7 +1060,8 @@ export function createKabelvy(ctx, D) {
     const button = (text, onclick) => h('button', { type: 'button', className: 'kv-mini', textContent: text, onclick });
     if (e.error) return box('Checklista i StreamBIM', h('span', { className: 'kv-cl-warn', textContent: `Fungerade inte: ${e.error}` }), button('Försök igen', () => { const p = loadChecklist(c.id).promise; render(); p.then(() => { if (!e.error) syncChecklist(g ? [g] : groupsOf(c)); }); }));
     if (!e.loaded) return box('Checklista i StreamBIM', h('span', { textContent: 'Läser…' }));
-    if (e.value?.wrong) return box('Checklista i StreamBIM', h('span', { className: 'kv-cl-warn', textContent: `"${e.value.wrong}" har rätt sökning men är grupperad efter ${e.value.by}. Ändra "Gruppera efter" till ${D.checklist.by} i StreamBIM.` }), button('Läs igen', () => { loadChecklist(c.id); render(); }));
+    if (e.value?.wrong) return box('Checklista i StreamBIM', h('span', { className: 'kv-cl-warn', textContent: e.value.search ? `"${e.value.wrong}" är rätt grupperad, men sökningen är för bred. Den ska ha ett enda villkor: ${D.checklist.key} är ${scopeOf(c.id)}.`
+      : `"${e.value.wrong}" har rätt sökning men är grupperad efter ${e.value.by}. Ändra "Gruppera efter" till ${D.checklist.by} i StreamBIM.` }), button('Läs igen', () => { loadChecklist(c.id); render(); }));
     if (!cl) return box('Checklista i StreamBIM', h('span', { textContent: D.checklist.none(scopeOf(c.id)) }));
     const missing = (g ? [g] : groupsOf(c)).filter((x) => checkChanges(cl, x, null).length);
     const send = missing.length > 0 && button(g ? 'Bocka i det som är klart' : `Bocka i det som är klart (${count(missing.length, W.group, W.groups)})`, () => syncChecklist(missing));
@@ -1015,6 +1141,6 @@ export function createKabelvy(ctx, D) {
     hide() { st.open = false; ctx.setPen(null); render(); ctx.svg.replaceChildren(); ctx.show3d(null); },
     floorChanged() { if (st.open) refresh(true); },
     planChanged() { if (st.open) draw(true); },
-    regsChanged() { if (st.open) render(); },
+    regsChanged() { if (!st.open) return; render(); if (!redraw) redraw = requestAnimationFrame(() => { redraw = 0; draw(); }); }, // det gröna ligger i ritningen
   };
 }

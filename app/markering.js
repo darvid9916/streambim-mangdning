@@ -27,7 +27,8 @@ export function byHeight(hits, zOf, gap = 0.2) {
 const SNAP = 0.5;  // meter: slutar draget så här nära segmentets ände räknas änden med
 const SHORT = 0.3; // meter: kortare segment (stigare syns som en prick i planen) räknas helt när pennan träffar dem
 
-// shapes: [{ key, line: [[x, y], [x, y]] } | { key, point: [x, y] }] (meter). r: pennans halva bredd i meter.
+// shapes: [{ key, line: [[x, y], [x, y]], w? } | { key, point: [x, y] }] (meter). r: pennans halva bredd i meter.
+// w: sträckans egen bredd (kanaler). Pennan träffar kanalen när den rör vid den, inte bara nära mittlinjen.
 // Svar: [{ shape, from, to }], där from–to (0–1) är den täckta delen av en linje (punkter: 0–1).
 // En linje räknas när minst 1 m eller halva den är täckt. Bland träffarna behålls de som ligger ungefär lika nära
 // draget som den närmaste, så att draget väljer ett stråk.
@@ -44,13 +45,13 @@ export function covered(stroke, shapes, r) {
       if (d <= r) hits.push({ shape: s, from: 0, to: 1, dist: d });
       continue;
     }
-    const [a, b] = s.line, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (Math.max(a[0], b[0]) < box[0] || Math.min(a[0], b[0]) > box[2] || Math.max(a[1], b[1]) < box[1] || Math.min(a[1], b[1]) > box[3]) continue;
+    const [a, b] = s.line, L = Math.hypot(b[0] - a[0], b[1] - a[1]), half = (s.w ?? 0) / 2;
+    if (Math.max(a[0], b[0]) < box[0] - half || Math.min(a[0], b[0]) > box[2] + half || Math.max(a[1], b[1]) < box[1] - half || Math.min(a[1], b[1]) > box[3] + half) continue;
     const n = Math.max(2, Math.min(400, Math.ceil(L / 0.2)));
     let first = -1, last = -1, sum = 0, k = 0;
     for (let i = 0; i <= n; i++) {
       const t = i / n, d = distToStroke([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], stroke);
-      if (d <= r) { if (first < 0) first = t; last = t; sum += d; k++; }
+      if (d <= r + half) { if (first < 0) first = t; last = t; sum += d; k++; }
     }
     if (!k) continue;
     if (L < SHORT) { hits.push({ shape: s, from: 0, to: 1, dist: sum / k }); continue; }

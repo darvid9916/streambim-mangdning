@@ -1,7 +1,7 @@
 // Disciplinerna i widgeten. Vyn (app/kabelvy.js) är gemensam: våning → system → central eller aggregat → grupp, med steg,
 // märkpenna, sök och checklista. Här står det som skiljer: objekten, hur de grupperas, stegen, orden och checklistan.
 // En ny disciplin (rör, sprinkler) är en beskrivning till i DISCIPLINES.
-import { SYSTEMS, EL_KEYS, placeOf, groupsByGroup, searchesFor, aggregateOf, airOf, systemCodeOf, ductSizeOf, donName, NO_AGGREGATE, NO_SYSTEM } from './kabelvy-data.js';
+import { SYSTEMS, EL_KEYS, placeOf, groupsByGroup, searchesFor, exactOn, aggregateOf, airOf, systemCodeOf, ductSizeOf, donName, NO_AGGREGATE, NO_SYSTEM } from './kabelvy-data.js';
 
 const rule = (psetName, propKey, propValue, operator) => ({ ...(psetName && { psetName }), propKey, ...(propValue != null && { propValue }), ...(operator && { operator }) });
 const onFloor = (floor) => rule('Location', 'Floor by position', floor);
@@ -43,7 +43,7 @@ const EL = {
   house: (word) => [['BIP', 'Central'], ['BIP', 'Kabeltyp'], ['BIP', 'Familj'], ['BIP', 'Typ'], ['_EL_Prod', 'Produkt']].map(([p, k]) => [rule(p, k, word, 'contains'), rule('BIP', 'Central', null, 'hasValue')]),
   findHint: { box: 'Sök central, kabel, apparat, rum', ex: 'Till exempel: en central (1-05-2), en kabeltyp (5G2,5), en apparat (uttag) eller ett rum (05-01). Flera ord smalnar av: uttag 05-01.' },
   // Checklistan: en per central, en rad per grupp.
-  checklist: { by: 'BIP Grupp', groupBy: groupsByGroup, scope: (central) => central, matches: (rules, central) => searchesFor(rules, ['Central', 'Matas från'], central),
+  checklist: { by: 'BIP Grupp', key: 'BIP Central', single: (rules) => exactOn(rules, ['Central', 'Matas från']), groupBy: groupsByGroup, scope: (central) => central, matches: (rules, central) => searchesFor(rules, ['Central', 'Matas från'], central),
     none: (central) => `Centralen har ingen checklista som Kablar kan bocka i. Skapa en i StreamBIM: sök på BIP Central = ${central}, välj Grupp och gruppera efter BIP Grupp.` },
   help: [
     ['Hitta', 'Våning (överst) → system → central → grupp → kabel. Stigen ovanför visar var du är; tryck på ett steg för att gå tillbaka.'],
@@ -67,15 +67,18 @@ const VENT = {
   systemName: (code) => code, where: (x) => airOf(x.shapes[0]?.p),
   // I den ordning arbetet brukar göras: täthetsprovet före isoleringen, injusteringen sist.
   steps: [
-    { id: 'duct', kind: 'line', type: 'Kanalmontage', short: 'Kanal', title: 'Montera kanal', done: 'monterad', undo: 'monterad kanal', what: 'Kanalen hänger på plats.', how: 'Eller dra fingret längs kanalen i ritningen.', fig: ventFig('<path class="x" d="M15.5 7H70V15H15.5"/>'), check: /kanal/i },
+    { id: 'duct', kind: 'line', type: 'Kanalmontage', short: 'Kanal', title: 'Montera kanal', done: 'monterad', undo: 'monterad kanal', what: 'Kanalen hänger på plats.', how: 'Eller i ritningen: dra längs kanalerna, ring in dem, eller tryck på en i taget. Ett tryck till ångrar.', fig: ventFig('<path class="x" d="M15.5 7H70V15H15.5"/>'), check: /kanal/i },
     { id: 'tight', kind: 'once', type: 'Täthetsprov', key: 'tathet', short: 'Täthet', title: 'Täthetsprova', done: 'täthetsprovat', undo: 'täthetsprov', what: 'Systemets kanaler på våningen är provade och täta.', ready: 'duct', bulk: 'Markera alla monterade som täthetsprovade', readyWord: 'monterade', fig: ventFig('<path class="x" d="M36 11l5 5L52 4"/>'), check: /täthet|provtryck/i },
-    { id: 'insulated', kind: 'line', type: 'Isolering', item: insulated, short: 'Isolera', title: 'Isolera', done: 'isolerad', undo: 'isolering', none: 'Gäller inte: inga kanaler i systemet ska isoleras på våningen.', what: 'Kanalerna som har isolering i modellen är isolerade.', how: 'Eller dra fingret längs kanalen i ritningen. Bara kanaler som ska isoleras är tydliga.', fig: ventFig('<path class="x" d="M20 7v8M27 7v8M34 7v8M41 7v8M48 7v8M55 7v8M62 7v8"/>'), check: /isoler/i },
+    { id: 'insulated', kind: 'line', type: 'Isolering', item: insulated, short: 'Isolera', title: 'Isolera', done: 'isolerad', undo: 'isolering', none: 'Gäller inte: inga kanaler i systemet ska isoleras på våningen.', what: 'Kanalerna som har isolering i modellen är isolerade.', how: 'Eller i ritningen: dra längs kanalerna, ring in dem, eller tryck på en i taget. Bara kanaler som ska isoleras är tydliga.', fig: ventFig('<path class="x" d="M20 7v8M27 7v8M34 7v8M41 7v8M48 7v8M55 7v8M62 7v8"/>'), check: /isoler/i },
     { id: 'terminal', kind: 'points', type: 'Donmontage', short: 'Don', title: 'Montera don', done: 'monterad', undo: 'donmontage', what: 'Donen sitter uppe.', fig: ventFig('<path class="x f" d="M28 20h12l-2 4h-8zM54 20h12l-2 4h-8z"/>'), check: /\bdon/i },
     { id: 'adjusted', kind: 'once', type: 'Injustering', key: 'injust', short: 'Injust.', title: 'Injustera', done: 'injusterat', undo: 'injustering', when: (g) => g.devices.length > 0, none: 'Gäller inte: inga don i systemet på våningen.', what: 'Flödena är injusterade vid donen.', ready: 'terminal', bulk: 'Markera alla med monterade don som injusterade', readyWord: 'klara med donen', fig: ventFig('<path class="x" d="M34 15v4M60 15v4"/><path class="x" d="M4 11l4 5 5-10"/>'), check: /injuster/i },
   ],
   lineKind: 'Duct segment',
   lines: (floor) => [[kind('Duct segment'), onFloor(floor)]],
   points: (floor) => [[kind('Air terminal'), onFloor(floor)]],
+  // Böjar, T-stycken och andra delar: räknas inte, men binder ihop kanalerna i ritningen och blir gröna med dem.
+  fittings: (floor) => [[kind('Duct fitting'), onFloor(floor)]],
+  whole: true, // kanaler ritas i verklig bredd och fylls med grönt, och steget avgör om pennan tar kanaler eller don
   find3d: {
     system: (_, floor) => ['Duct segment', 'Duct fitting', 'Air terminal'].map((k) => [kind(k), onFloor(floor)]),
     top: (id, floor) => (id === NO_AGGREGATE ? null : [[rule('BIP', 'SystemCode', `${id}-`, 'contains'), onFloor(floor)]]),
@@ -86,15 +89,16 @@ const VENT = {
     [rule('BIP', 'ProductSize', word.replace(/^ø/i, ''), 'contains'), kind('Duct segment')], [rule('_VVS_Prod', 'Beteckning', word, 'contains'), kind('Air terminal')]],
   findHint: { box: 'Sök aggregat, system, dimension, don', ex: 'Till exempel: ett system (LB0501-T1), en dimension (Ø160 eller 800x400), ett don (TD501) eller ett rum (05-01). Flera ord smalnar av: TD501 LB0501.' },
   // Checklistan: en per våning, en rad per system. Systemen går genom flera våningar, så våningen måste stå i sökningen.
-  checklist: { by: 'BIP SystemCode', groupBy: (s) => /^BIP~SystemCode(~\w+)?$/.test(s ?? ''), scope: (_, floor) => floor, matches: (rules, floor) => searchesFor(rules, ['Floor by position'], floor),
+  checklist: { by: 'BIP SystemCode', key: 'Location Floor by position', single: (rules) => exactOn(rules, ['Floor by position']), groupBy: (s) => /^BIP~SystemCode(~\w+)?$/.test(s ?? ''), scope: (_, floor) => floor, matches: (rules, floor) => searchesFor(rules, ['Floor by position'], floor),
     none: (floor) => `${floor} har ingen checklista för ventilation. Skapa en i StreamBIM: sök på Location Floor by position = ${floor}, välj Grupp och gruppera efter BIP SystemCode.` },
   help: [
     ['Hitta', 'Våning (överst) → aggregat → system → dimension. Stigen ovanför visar var du är; tryck på ett steg för att gå tillbaka.'],
     ['Knapparna', 'Orange fylld knapp: den dimension som står ovanför. Knapp med bara kant: allt på en gång.'],
-    ['Kanal, Isolera', 'Välj steget och dra fingret längs kanalen som är klar, eller ta en dimension i taget i rutan. Steget du har valt avgör vad pennan markerar.'],
-    ['Don', 'Tryck på ett don (ring), eller ring in flera med fingret. I aggregatet: steget Don ger alla don per rum.'],
+    ['Pennan', 'Steget du har valt avgör vad pennan markerar: kanaler i Kanal och Isolera, don i Don.'],
+    ['Kanal, Isolera', 'Dra längs kanalerna, ring in dem, eller tryck på en i taget. Det som är under pennan blir grönt medan du drar. Ett tryck tar sträckan mellan två avstick, och ett tryck till ångrar den.'],
+    ['Don', 'Tryck på ett don, dra över flera eller ring in dem. I aggregatet: steget Don ger alla don per rum.'],
     ['Täthet, Injustera', 'En gång per system och våning. I aggregatet går det att bocka av alla system som är redo med en knapp.'],
-    ['Ritningen', 'Kanalerna ritas i sin verkliga bredd. Böjar, T-stycken och andra kanaldelar ritas inte och räknas inte; de följer kanalen.'],
+    ['Ritningen', 'Kanalerna ritas i sin verkliga bredd. Grön fyllning är klart. Böjar, T-stycken och andra kanaldelar ritas förenklat, räknas inte och blir gröna med kanalen de sitter på.'],
     ['Checklista', 'Finns en checklista i StreamBIM för våningen (sökning på Location Floor by position, grupperad efter BIP SystemCode) bockas punkten i när hela systemet är klart i det steget på våningen.'],
   ],
 };

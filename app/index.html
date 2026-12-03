@@ -102,12 +102,19 @@
     /* Kabelvyn: lagret i ritningen (bredder följer zoomen via --mw, som sätts i applyView) */
     #cables { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
     #cables line { stroke-linecap: round; }
-    #cables .kv-cable { stroke-width: calc(var(--mw, 3) * 1px); opacity: .85; }
+    #cables .kv-cable { fill: none; stroke-linecap: round; stroke-width: calc(var(--mw, 3) * 1px); opacity: .85; }
     #cables .kv-route { stroke-width: calc(var(--mw, 3) * 2px); opacity: .9; }
     #cables .kv-sel { stroke-width: calc(var(--mw, 3) * 3.4px); opacity: 1; }
     #cables .kv-dim { opacity: .35; }
-    #cables .kv-duct { stroke-linecap: butt; opacity: .5; } #cables .kv-duct.kv-sel { opacity: .85; } #cables .kv-duct.kv-dim { opacity: .15; }
+    /* Kanaler: kontur och fyllning i verklig bredd (kabelvy.js, pipe). Klart = grön fyllning. kv-live: under pennan just nu. */
+    #cables .kv-pipe { stroke-linecap: butt; } #cables .kv-pipe.kv-round { stroke-linecap: round; }
+    #cables .kv-pipes { opacity: .88; } #cables .kv-pipes.kv-off { opacity: .22; }
+    #cables .kv-pipe.kv-ok { stroke: #0b7a4b; } #cables .kv-fill.kv-ok { stroke: #2fd48d; }
+    #cables .kv-live { stroke: #2fd48d; }
+    /* Apparater och don i översikterna */
+    #cables .kv-spot { fill: none; stroke-linecap: round; }
     #cables .kv-dev { r: calc(var(--mw, 3) * 2.8px); fill: #fff; stroke-width: calc(var(--mw, 3) * 1px); }
+    #cables .kv-dev.kv-ok { fill: #2fd48d; stroke: #0b7a4b !important; }
     #cables .kv-hit { r: calc(var(--mw, 3) * 4.5px); fill: #ffd089; stroke-width: calc(var(--mw, 3) * 1.8px); }
     #cables .kv-label { font: 700 calc(var(--mw, 3) * 5px) system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: calc(var(--mw, 3) * 1.6px); }
     #cables .kv-num { font: 800 calc(var(--mw, 3) * 5.5px) system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: calc(var(--mw, 3) * 2px); text-anchor: middle; dominant-baseline: middle; }
@@ -556,9 +563,13 @@
 
     // ---------- panorera/zooma ritningen ----------
     // Kabellagrets bredder följer zoomen via --mw (ett stilbyte, inte omritning av tusentals linjer); pennan ritas om.
+    let mwTimer = 0;
     const applyView = () => {
       $('stage').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
-      $('cables').style.setProperty('--mw', 2.5 / view.zoom);
+      // Med tusentals objekt tar bredderna 0,2 s att räkna om: då väntar de tills zoomningen stannat, och skalas med så länge.
+      clearTimeout(mwTimer);
+      const widths = () => $('cables').style.setProperty('--mw', 2.5 / view.zoom);
+      if ($('cables').getElementsByTagName('*').length > 1500) mwTimer = setTimeout(widths, 150); else widths();
       $('calpts').style.setProperty('--mw', 2.5 / view.zoom);
       drawHere();
       drawInk();
@@ -898,11 +909,13 @@
       stroke.last = [e.clientX, e.clientY];
       stroke.pts.push(p);
       drawInk();
+      kabelPen?.onMove?.(stroke.pts, metersPerPx());
     }
     // När pennan lyfts får kabelvyn draget (utjämnat), eller ett tryck om man inte drog.
     function finishStroke(cancelled) {
       const s = stroke;
       stroke = null;
+      kabelPen?.onMove?.([], metersPerPx());
       if (!cancelled && s?.pts.length && kabelPen?.onStroke) {
         const mpp = metersPerPx();
         const tap = s.pts.length < 2 || lengthOf(s.pts) < 8 * mpp;
